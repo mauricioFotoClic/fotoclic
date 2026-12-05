@@ -73,6 +73,9 @@ export const s3Service = {
           break;
         } else {
           lastError = new Error(`Falha ao transferir arquivo para a AWS S3 (Tentativa ${attempt}/${maxRetries} - Status ${s3UploadRes.status})`);
+          if (s3UploadRes.status === 401 || s3UploadRes.status === 403) {
+            break; // Credencial/permissão inválida não se resolve com retry; cair imediatamente no fallback
+          }
         }
       } catch (networkErr: any) {
         lastError = networkErr;
