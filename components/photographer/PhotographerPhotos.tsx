@@ -155,6 +155,9 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
     const [bulkFolderDestNew, setBulkFolderDestNew] = useState<string>('');
     const [bulkFolderLoading, setBulkFolderLoading] = useState(false);
 
+    // Collaborator invite action state
+    const [respondingInviteId, setRespondingInviteId] = useState<string | null>(null);
+
     const existingFolders = useMemo(() => {
         if (!selectedEvent) return [];
         const folders = photos
@@ -167,13 +170,16 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
     const fetchData = useCallback(async () => {
         try {
             setLoading(true);
-            const [eventsData, categoriesData, statsData, myRequestData, countsData] = await Promise.all([
+            const [eventsData, categoriesData, statsData, myRequestData] = await Promise.all([
                 api.getPhotographerEvents(user.id, user.email),
                 api.getCategories(),
                 api.getPhotographerStats(user.id),
-                api.getMyLatestStorageRequest(),
-                api.getEventPhotoCounts(user.id)
+                api.getMyLatestStorageRequest()
             ]);
+            const eventIds = eventsData.map(e => e.id);
+            const countsData = eventIds.length > 0
+                ? await api.getEventPhotoCounts(user.id, eventIds, false, true)
+                : {};
             setEvents(eventsData);
             setCategories(categoriesData);
             setStats(statsData);
@@ -206,13 +212,49 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
 
     const getCategoryName = (id: string) => categories.find(c => c.id === id)?.name || 'N/A';
 
+    const handleRespondInvite = async (event: PhotoEvent, status: 'accepted' | 'declined') => {
+        if (!event.collab_id) return;
+
+        if (status === 'declined') {
+            const confirmed = await confirm({
+                title: "Recusar Convite de Equipe",
+                message: `Deseja recusar o convite para cobrir o evento "${event.name}"? Ele será removido da sua lista de eventos e o produtor será notificado do status.`,
+                confirmText: "Sim, Recusar",
+                cancelText: "Cancelar",
+                variant: "danger"
+            });
+            if (!confirmed) return;
+        }
+
+        setRespondingInviteId(event.collab_id);
+        try {
+            await api.respondCollaboratorInvite(event.collab_id, status, user.id);
+            if (status === 'accepted') {
+                setEvents(prev => prev.map(ev => ev.id === event.id ? { ...ev, collab_status: 'accepted' } : ev));
+                showToast("Convite aceito! Agora você já pode enviar suas fotos neste evento.", "success");
+            } else {
+                setEvents(prev => prev.filter(ev => ev.id !== event.id));
+                showToast("Convite recusado.", "info");
+            }
+        } catch (e: any) {
+            console.error("Erro ao responder convite:", e);
+            showToast(e?.message || "Erro ao responder ao convite. Tente novamente.", "error");
+        } finally {
+            setRespondingInviteId(null);
+        }
+    };
+
     const handleViewEvent = async (event: PhotoEvent) => {
+        if (event.is_team_event && event.collab_status !== 'accepted') {
+            showToast("Aceite o convite do produtor no card do evento para liberar o acesso e envio de fotos.", "info");
+            return;
+        }
         setSelectedEvent(event);
         setSelectedFolder('all');
         setView('photos');
         setLoading(true);
         try {
-            const evPhotos = await api.getPhotographerPhotosByEventId(event.id);
+            const evPhotos = await api.getPhotographerPhotosByEventId(event.id, user.id);
             setPhotos(evPhotos);
         } catch (e) {
             console.error(e);
@@ -543,7 +585,7 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
         } finally {
             if (selectedEvent) {
                 try {
-                    const evPhotos = await api.getPhotographerPhotosByEventId(selectedEvent.id);
+                    const evPhotos = await api.getPhotographerPhotosByEventId(selectedEvent.id, user.id);
                     setPhotos(evPhotos);
                 } catch (_) {}
             }
@@ -742,7 +784,8 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
             let query = api.supabase
                 .from('photos')
                 .update({ price: newPrice })
-                .eq('event_id', selectedEvent.id);
+                .eq('event_id', selectedEvent.id)
+                .eq('photographer_id', user.id);
 
             if (selectedFilterPrice !== 'all') {
                 query = query.eq('price', parseFloat(selectedFilterPrice));
@@ -757,7 +800,7 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
             setSelectedFilterPrice('all');
 
             // Recarregar fotos e estatísticas
-            const evPhotos = await api.getPhotographerPhotosByEventId(selectedEvent.id);
+            const evPhotos = await api.getPhotographerPhotosByEventId(selectedEvent.id, user.id);
             setPhotos(evPhotos);
             fetchData();
         } catch (err: any) {
@@ -796,7 +839,8 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
             let query = api.supabase
                 .from('photos')
                 .update({ sub_group: targetFolder })
-                .eq('event_id', selectedEvent.id);
+                .eq('event_id', selectedEvent.id)
+                .eq('photographer_id', user.id);
 
             if (bulkFolderSource === 'none') {
                 query = query.or('sub_group.is.null,sub_group.eq.');
@@ -812,7 +856,7 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
             setBulkFolderDestNew('');
             
             // Reload photos
-            const evPhotos = await api.getPhotographerPhotosByEventId(selectedEvent.id);
+            const evPhotos = await api.getPhotographerPhotosByEventId(selectedEvent.id, user.id);
             setPhotos(evPhotos);
         } catch (error) {
             console.error(error);
@@ -930,18 +974,20 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
                         </button>
                     ) : (
                         <div className="flex gap-2 flex-wrap sm:flex-nowrap">
-                            <button
-                                onClick={() => {
-                                    if (!selectedEvent) return;
-                                    setEditingEvent(selectedEvent);
-                                    setIsEditEventModalOpen(true);
-                                }}
-                                className="px-3.5 py-2 text-sm font-medium text-neutral-700 bg-white border border-neutral-300 rounded-full hover:bg-neutral-50 hover:text-neutral-900 transition-colors shadow-sm flex items-center gap-1.5"
-                                title="Editar detalhes e visibilidade do evento"
-                            >
-                                <EditIcon />
-                                <span>Editar</span>
-                            </button>
+                            {!selectedEvent?.is_team_event && (
+                                <button
+                                    onClick={() => {
+                                        if (!selectedEvent) return;
+                                        setEditingEvent(selectedEvent);
+                                        setIsEditEventModalOpen(true);
+                                    }}
+                                    className="px-3.5 py-2 text-sm font-medium text-neutral-700 bg-white border border-neutral-300 rounded-full hover:bg-neutral-50 hover:text-neutral-900 transition-colors shadow-sm flex items-center gap-1.5"
+                                    title="Editar detalhes e visibilidade do evento"
+                                >
+                                    <EditIcon />
+                                    <span>Editar</span>
+                                </button>
+                            )}
                             <button
                                 onClick={() => {
                                     if (!selectedEvent) return;
@@ -978,7 +1024,7 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
                                 onClick={async () => {
                                     if (selectedEvent) {
                                         try {
-                                            const evPhotos = await api.getPhotographerPhotosByEventId(selectedEvent.id);
+                                            const evPhotos = await api.getPhotographerPhotosByEventId(selectedEvent.id, user.id);
                                             setPhotos(evPhotos);
                                         } catch (e) {
                                             console.error("Failed to load photos for deduplication", e);
@@ -1017,14 +1063,20 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                             {events.map(event => {
                                 const eventPhotoCount = eventPhotoCounts[event.id] || 0;
+                                const isPendingInvite = Boolean(event.is_team_event && event.collab_status === 'pending');
+                                const isResponding = Boolean(event.collab_id && respondingInviteId === event.collab_id);
                                 return (
                                     <div
                                         key={event.id}
-                                        className="bg-white rounded-xl shadow-sm border border-neutral-100 overflow-hidden hover:shadow-md hover:-translate-y-1 transition-all duration-300 group relative"
+                                        className={`bg-white rounded-xl shadow-sm overflow-hidden hover:shadow-md hover:-translate-y-1 transition-all duration-300 group relative ${
+                                            isPendingInvite
+                                                ? 'border-2 border-amber-400 ring-2 ring-amber-100'
+                                                : 'border border-neutral-100'
+                                        }`}
                                     >
                                         {/* Área Clicável: Imagem */}
                                         <div 
-                                            className="h-40 bg-neutral-200 relative cursor-pointer overflow-hidden"
+                                            className={`h-40 bg-neutral-200 relative overflow-hidden ${isPendingInvite ? 'cursor-default' : 'cursor-pointer'}`}
                                             onClick={() => handleViewEvent(event)}
                                         >
                                             {event.cover_photo_url ? (
@@ -1056,7 +1108,7 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
                                             )}
 
                                             {/* Badge de Produção no Card */}
-                                            {(event.producer_id || (event as any).is_team_event || (event.producer_commission_percent && event.producer_commission_percent > 0)) && (
+                                            {(event.producer_id || event.is_team_event || (event.producer_commission_percent && event.producer_commission_percent > 0)) && (
                                                 <span className="px-2.5 py-1 bg-amber-500 text-white text-[11px] font-bold rounded-full shadow flex items-center gap-1">
                                                     🏢 Produção ({event.producer_commission_percent || 10}%)
                                                 </span>
@@ -1065,10 +1117,16 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
 
                                         {/* Área de Ações: Absoluta e isolada do clique pai */}
                                         <div className="absolute top-2 right-2 flex gap-2 z-10">
-                                            {(event as any).is_team_event ? (
-                                                <span className="px-2.5 py-1 bg-amber-500 text-white text-[11px] font-bold rounded-full shadow backdrop-blur-xs flex items-center gap-1">
-                                                    👥 Cobertura em Equipe
-                                                </span>
+                                            {event.is_team_event ? (
+                                                isPendingInvite ? (
+                                                    <span className="px-2.5 py-1 bg-amber-600 text-white text-[11px] font-bold rounded-full shadow backdrop-blur-xs flex items-center gap-1 animate-pulse">
+                                                        ⏳ Convite Pendente
+                                                    </span>
+                                                ) : (
+                                                    <span className="px-2.5 py-1 bg-emerald-600 text-white text-[11px] font-bold rounded-full shadow backdrop-blur-xs flex items-center gap-1">
+                                                        ✓ Equipe Confirmada
+                                                    </span>
+                                                )
                                             ) : (
                                                 <>
                                                     <button
@@ -1100,7 +1158,7 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
 
                                         {/* Área Clicável: Informações */}
                                         <div 
-                                            className="p-4 cursor-pointer"
+                                            className={`p-4 ${isPendingInvite ? 'cursor-default' : 'cursor-pointer'}`}
                                             onClick={() => handleViewEvent(event)}
                                         >
                                             <div className="flex justify-between items-start mb-2">
@@ -1112,10 +1170,10 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
                                             <p className="text-sm text-neutral-500 mb-2">{getCategoryName(event.category_id)}</p>
 
                                             {/* Bloco Informativo de Produção */}
-                                            {((event as any).is_team_event || event.producer_id || (event.producer_commission_percent && event.producer_commission_percent > 0)) && (
+                                            {(event.is_team_event || event.producer_id || (event.producer_commission_percent && event.producer_commission_percent > 0)) && (
                                                 <div className="mb-2.5 p-2 bg-amber-50/80 border border-amber-200/60 rounded-lg flex items-center justify-between text-[11px]">
                                                     <span className="text-amber-900 font-medium">
-                                                        🏢 {(event as any).is_team_event ? `Produtor: ${(event as any).producer_name}` : 'Evento de Produtora'}
+                                                        🏢 {event.is_team_event ? `Produtor: ${event.producer_name}` : 'Evento de Produtora'}
                                                     </span>
                                                     <span className="text-amber-700 font-bold">
                                                         {event.producer_commission_percent || 10}% comissão
@@ -1136,23 +1194,55 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
                                                     </div>
                                                 )}
 
-                                                {/* Botão Copiar Link do Evento */}
-                                                <div className="pt-2">
-                                                    <button
-                                                        type="button"
-                                                        onClick={(e) => {
-                                                            e.stopPropagation();
-                                                            const origin = typeof window !== 'undefined' ? window.location.origin : 'https://fotoclic.com.br';
-                                                            const eventUrl = `${origin}/evento/${event.id}`;
-                                                            navigator.clipboard.writeText(eventUrl);
-                                                            showToast('Link do evento copiado para a área de transferência!', 'success');
-                                                        }}
-                                                        className="w-full py-2 px-3 bg-primary/10 hover:bg-primary/20 text-primary-dark font-bold rounded-lg transition-colors flex items-center justify-center gap-2 text-xs border border-primary/20"
-                                                    >
-                                                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
-                                                        <span>Copiar Link do Evento</span>
-                                                    </button>
-                                                </div>
+                                                {/* Ações do Card: Aceitar/Recusar Convite Pendente OU Copiar Link */}
+                                                {isPendingInvite ? (
+                                                    <div className="pt-2 space-y-2">
+                                                        <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200/70 rounded-lg px-2.5 py-1.5 leading-snug">
+                                                            Confirme sua participação para liberar o envio de fotos neste evento.
+                                                        </p>
+                                                        <div className="grid grid-cols-2 gap-2">
+                                                            <button
+                                                                type="button"
+                                                                disabled={isResponding}
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    handleRespondInvite(event, 'accepted');
+                                                                }}
+                                                                className="py-2 px-3 bg-primary hover:bg-primary-dark text-white font-bold rounded-lg transition-colors flex items-center justify-center gap-1.5 text-xs shadow-xs disabled:opacity-50 cursor-pointer"
+                                                            >
+                                                                <span>{isResponding ? 'Salvando...' : '✓ Aceitar Convite'}</span>
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                disabled={isResponding}
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    handleRespondInvite(event, 'declined');
+                                                                }}
+                                                                className="py-2 px-3 bg-white hover:bg-rose-50 text-rose-600 font-bold rounded-lg transition-colors flex items-center justify-center gap-1 text-xs border border-rose-200 disabled:opacity-50 cursor-pointer"
+                                                            >
+                                                                <span>Recusar</span>
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                ) : (
+                                                    <div className="pt-2">
+                                                        <button
+                                                            type="button"
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                const origin = typeof window !== 'undefined' ? window.location.origin : 'https://fotoclic.com.br';
+                                                                const eventUrl = `${origin}/evento/${event.id}`;
+                                                                navigator.clipboard.writeText(eventUrl);
+                                                                showToast('Link do evento copiado para a área de transferência!', 'success');
+                                                            }}
+                                                            className="w-full py-2 px-3 bg-primary/10 hover:bg-primary/20 text-primary-dark font-bold rounded-lg transition-colors flex items-center justify-center gap-2 text-xs border border-primary/20"
+                                                        >
+                                                            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
+                                                            <span>Copiar Link do Evento</span>
+                                                        </button>
+                                                    </div>
+                                                )}
                                             </div>
                                         </div>
                                     </div>
@@ -1795,7 +1885,7 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
                             setIsModalOpen(false);
                             fetchData();
                             if (selectedEvent) {
-                                const evPhotos = await api.getPhotographerPhotosByEventId(selectedEvent.id);
+                                const evPhotos = await api.getPhotographerPhotosByEventId(selectedEvent.id, user.id);
                                 setPhotos(evPhotos);
                             }
                         } catch (err: any) {

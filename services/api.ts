@@ -1575,19 +1575,28 @@ export const api = {
   },
 
 
-  getPhotographerPhotosByEventId: async (eventId: string): Promise<Photo[]> => {
+  getPhotographerPhotosByEventId: async (
+    eventId: string,
+    photographerId?: string,
+  ): Promise<Photo[]> => {
     let allData: any[] = [];
     let from = 0;
     const limit = 1000;
     let hasMore = true;
 
     while (hasMore) {
-      const { data, error } = await supabase
+      let query = supabase
         .from("photos")
         .select(
           "id, photographer_id, category_id, title, description, preview_url, thumb_url, price, resolution, width, height, tags, is_public, created_at, moderation_status, rejection_reason, is_featured, likes_count, quality_analysis, is_face_indexed, event_id, sales_count, media_type, video_uid, video_duration, file_size_bytes, photo_likes(user_id), sub_group"
         )
-        .eq("event_id", eventId)
+        .eq("event_id", eventId);
+
+      if (photographerId) {
+        query = query.eq("photographer_id", photographerId);
+      }
+
+      const { data, error } = await query
         .order("created_at", { ascending: false })
         .range(from, from + limit - 1);
 
@@ -1687,7 +1696,7 @@ export const api = {
     try {
       let query = supabase
         .from("event_collaborators")
-        .select("id, event_id, coordinator_commission_percent, status, producer_id, invited_email");
+        .select("id, event_id, photographer_id, coordinator_commission_percent, status, producer_id, invited_email");
 
       if (photographerEmail) {
         query = query.or(`photographer_id.eq.${photographerId},invited_email.eq.${photographerEmail.trim().toLowerCase()}`);
@@ -1695,10 +1704,11 @@ export const api = {
         query = query.eq("photographer_id", photographerId);
       }
 
-      const { data: collabs } = await query;
+      const { data: collabsRaw } = await query;
+      const collabs = (collabsRaw || []).filter((c: any) => c.status !== "declined");
 
-      if (collabs && collabs.length > 0) {
-        // Auto-link photographer_id if it was null
+      if (collabs.length > 0) {
+        // Auto-link photographer_id if it was null (without changing pending status)
         const unlinkedCollabs = collabs.filter((c: any) => !c.photographer_id && photographerId);
         if (unlinkedCollabs.length > 0) {
           supabase
@@ -1747,6 +1757,7 @@ export const api = {
     photographerId: string,
     eventIds?: string[],
     onlyPublicAndApproved: boolean = false,
+    onlyOwnPhotos: boolean = false,
   ): Promise<Record<string, number>> => {
     let ids = eventIds;
     
@@ -1766,27 +1777,33 @@ export const api = {
     const counts: Record<string, number> = {};
     if (ids.length === 0) return counts;
 
-    try {
-      const { data, error } = await supabase.rpc("get_event_photo_counts", {
-        p_event_ids: ids,
-      });
-      if (!error && data) {
-        (data as any[]).forEach((row) => {
-          counts[row.event_id] = Number(row.photo_count || 0);
+    if (!onlyOwnPhotos && !onlyPublicAndApproved) {
+      try {
+        const { data, error } = await supabase.rpc("get_event_photo_counts", {
+          p_event_ids: ids,
         });
-        return counts;
+        if (!error && data) {
+          (data as any[]).forEach((row) => {
+            counts[row.event_id] = Number(row.photo_count || 0);
+          });
+          return counts;
+        }
+      } catch (e) {
+        console.warn("RPC get_event_photo_counts failed, falling back to direct query:", e);
       }
-    } catch (e) {
-      console.warn("RPC get_event_photo_counts failed, falling back to direct query:", e);
     }
 
-    // Fallback: direct query
+    // Direct count query (supports photographer isolation for shared team events)
     await Promise.all(
       ids.map(async (eventId) => {
         let query = supabase
           .from("photos")
           .select("id", { count: "exact", head: true })
           .eq("event_id", eventId);
+
+        if (onlyOwnPhotos && photographerId) {
+          query = query.eq("photographer_id", photographerId);
+        }
         
         if (onlyPublicAndApproved) {
           query = query.eq("moderation_status", "approved");
@@ -4072,20 +4089,44 @@ export const api = {
     status: "accepted" | "declined",
     photographerId?: string
   ): Promise<boolean> => {
-    const updatePayload: any = {
-      status,
-      accepted_at: status === "accepted" ? new Date().toISOString() : null,
-    };
-    if (photographerId) {
-      updatePayload.photographer_id = photographerId;
+    // 1. Prefer secure SECURITY DEFINER RPC (handles unlinked photographer_id & prevents tampering)
+    const { error: rpcError } = await supabase.rpc("respond_collaborator_invite", {
+      p_collaborator_id: collaboratorId,
+      p_status: status,
+    });
+
+    if (rpcError) {
+      // Fallback to direct update only if RPC is unavailable
+      const isMissingRpc =
+        rpcError.code === "PGRST202" ||
+        (rpcError.message || "").toLowerCase().includes("could not find the function");
+
+      if (!isMissingRpc) {
+        throw rpcError;
+      }
+
+      const updatePayload: any = {
+        status,
+        accepted_at: status === "accepted" ? new Date().toISOString() : null,
+      };
+      if (photographerId) {
+        updatePayload.photographer_id = photographerId;
+      }
+
+      const { data: updatedRows, error } = await supabase
+        .from("event_collaborators")
+        .update(updatePayload)
+        .eq("id", collaboratorId)
+        .select("id");
+
+      if (error) throw error;
+      if (!updatedRows || updatedRows.length === 0) {
+        throw new Error("Não foi possível atualizar o convite. Verifique suas permissões.");
+      }
     }
 
-    const { error } = await supabase
-      .from("event_collaborators")
-      .update(updatePayload)
-      .eq("id", collaboratorId);
-
-    if (error) throw error;
+    // Clear cached photographer events so the updated invite status shows immediately
+    inMemoryCache.photographerEventsCache = {};
     return true;
   }
 };

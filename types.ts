@@ -172,6 +172,10 @@ export interface PhotoEvent {
     is_active?: boolean;
   };
   collaborators?: EventCollaborator[];
+  is_team_event?: boolean;
+  collab_id?: string;
+  collab_status?: 'pending' | 'accepted' | 'declined';
+  producer_name?: string;
 }
 
 export interface CartItem {

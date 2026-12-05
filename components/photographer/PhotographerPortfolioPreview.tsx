@@ -100,12 +100,13 @@ const PhotographerPortfolioPreview: React.FC<PhotographerPortfolioPreviewProps> 
                 }).catch(e => console.error("Failed to refresh user", e));
 
                 // Load events first, then fetch counts optimized for those event IDs
-                const allEvents = await api.getPhotographerEvents(user.id);
+                const allEventsRaw = await api.getPhotographerEvents(user.id);
+                const allEvents = allEventsRaw.filter(e => !(e.is_team_event && e.collab_status !== 'accepted'));
                 setEvents(allEvents);
 
                 const eventIds = allEvents.map(e => e.id);
                 if (eventIds.length > 0) {
-                    const countsData = await api.getEventPhotoCounts(user.id, eventIds, !editable);
+                    const countsData = await api.getEventPhotoCounts(user.id, eventIds, !editable, true);
                     setEventPhotoCounts(countsData);
                 } else {
                     setEventPhotoCounts({});
@@ -133,7 +134,7 @@ const PhotographerPortfolioPreview: React.FC<PhotographerPortfolioPreviewProps> 
         setVisiblePhotosCount(24); // Resets photo grid limit when switching events
         try {
             const eventPhotos = await api.getPhotosByEventId(event.id);
-            setSelectedEventPhotos(eventPhotos);
+            setSelectedEventPhotos(eventPhotos.filter(p => p.photographer_id === user.id));
         } catch (e) {
             console.error("Failed to load event photos", e);
         } finally {
