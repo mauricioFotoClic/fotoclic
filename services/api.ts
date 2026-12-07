@@ -170,15 +170,20 @@ const inMemoryCache: {
 
 // Deduplicação de requisições em voo (in-flight promise pooling)
 let inflightAllEventsPromise: Promise<PhotoEvent[]> | null = null;
+let inflightRecentEventsPromise: Promise<PhotoEvent[]> | null = null;
 let inflightCategoriesPromise: Promise<Category[]> | null = null;
 const SESSION_CACHE_EVENTS_KEY = 'fotoclic_public_events_v2';
+const SESSION_CACHE_RECENT_EVENTS_KEY = 'fotoclic_recent_events_v1';
 const SESSION_CACHE_CATS_KEY = 'fotoclic_categories_v2';
+let recentEventsCache: { data: PhotoEvent[] | null; ts: number; limit: number } = { data: null, ts: 0, limit: 0 };
 
 const clearEventsCache = () => {
   inMemoryCache.allEvents = { data: null, ts: 0 };
+  recentEventsCache = { data: null, ts: 0, limit: 0 };
   if (typeof window !== 'undefined') {
     try {
       sessionStorage.removeItem(SESSION_CACHE_EVENTS_KEY);
+      sessionStorage.removeItem(SESSION_CACHE_RECENT_EVENTS_KEY);
     } catch (e) {}
   }
 };
@@ -1428,35 +1433,157 @@ export const api = {
   // --- EVENTS ---
   getAllPublicEvents: async (limit?: number): Promise<PhotoEvent[]> => {
     const now = Date.now();
+    const mapRpcEvent = (row: any): PhotoEvent => ({
+      id: row.id,
+      name: row.name,
+      event_date: row.event_date,
+      location: row.location,
+      cover_photo_url: row.cover_photo_url,
+      photographer_id: row.photographer_id,
+      category_id: row.category_id,
+      is_featured: row.is_featured,
+      is_photos_private: row.is_photos_private,
+      created_at: row.created_at,
+      photographer: row.photographer_name
+        ? {
+            name: row.photographer_name,
+            avatar_url: row.photographer_avatar_url,
+            is_active: row.photographer_is_active !== false,
+            slug: row.photographer_slug,
+          }
+        : undefined,
+    } as any);
 
-    // 1. Cache em memória imediato (0ms)
-    if (inMemoryCache.allEvents.data && (now - inMemoryCache.allEvents.ts < CACHE_TTL)) {
+    // 1. Cache completo em memória imediato (0ms)
+    if (inMemoryCache.allEvents.data && inMemoryCache.allEvents.data.length > 0 && (now - inMemoryCache.allEvents.ts < CACHE_TTL)) {
       return limit ? inMemoryCache.allEvents.data.slice(0, limit) : inMemoryCache.allEvents.data;
     }
 
-    // 2. Cache em sessionStorage (persiste durante a sessão / refresh do usuário) (< 10ms)
+    // 2. Caminho rápido dedicado para listagens limitadas (ex.: HomePage pede 12 eventos)
+    // Evita baixar 10MB+ de capas em base64 e estourar o timeout de 3s do papel anon
+    if (limit && limit > 0) {
+      if (recentEventsCache.data && recentEventsCache.data.length > 0 && recentEventsCache.limit >= limit && (now - recentEventsCache.ts < CACHE_TTL)) {
+        return recentEventsCache.data.slice(0, limit);
+      }
+
+      if (typeof window !== 'undefined') {
+        try {
+          const rawRecent = sessionStorage.getItem(SESSION_CACHE_RECENT_EVENTS_KEY);
+          if (rawRecent) {
+            const parsed = JSON.parse(rawRecent);
+            if (parsed && Array.isArray(parsed.data) && parsed.data.length > 0 && (parsed.limit || parsed.data.length) >= limit && (now - parsed.ts < CACHE_TTL)) {
+              recentEventsCache = { data: parsed.data, ts: parsed.ts, limit: parsed.limit || parsed.data.length };
+              return parsed.data.slice(0, limit);
+            }
+          }
+        } catch (e) {}
+      }
+
+      if (inflightRecentEventsPromise) {
+        const res = await inflightRecentEventsPromise;
+        return res.slice(0, limit);
+      }
+
+      inflightRecentEventsPromise = (async () => {
+        try {
+          const { data: rpcData, error: rpcError } = await supabase.rpc("get_public_events_with_photos", {
+            p_limit: limit,
+          });
+
+          if (!rpcError && Array.isArray(rpcData)) {
+            const mapped = rpcData.map(mapRpcEvent);
+            if (mapped.length > 0) {
+              recentEventsCache = { data: mapped, ts: now, limit };
+              if (typeof window !== 'undefined') {
+                try {
+                  sessionStorage.setItem(SESSION_CACHE_RECENT_EVENTS_KEY, JSON.stringify({ data: mapped, ts: now, limit }));
+                } catch (e) {}
+              }
+            }
+            return mapped;
+          }
+
+          if (rpcError) {
+            console.warn("RPC get_public_events_with_photos fallback:", rpcError.message);
+          }
+
+          // Fallback enxuto (somente limit*2 eventos, nunca 250)
+          const { data: fallbackRows, error: fbError } = await supabase
+            .from("events")
+            .select("id, name, event_date, location, cover_photo_url, photographer_id, category_id, is_featured, is_photos_private, created_at, photographer:users!photographer_id(name, avatar_url, is_active)")
+            .order("event_date", { ascending: false })
+            .limit(Math.min(limit * 3, 36));
+
+          if (fbError || !fallbackRows || fallbackRows.length === 0) {
+            return recentEventsCache.data || [];
+          }
+
+          let valid = fallbackRows.filter((e: any) => !e.photographer || e.photographer.is_active !== false);
+          const counts = await api.getEventPhotoCounts('', valid.map((e: any) => e.id));
+          valid = valid.filter((e: any) => (counts[e.id] || 0) > 0).slice(0, limit);
+          const result = valid as unknown as PhotoEvent[];
+          if (result.length > 0) {
+            recentEventsCache = { data: result, ts: now, limit };
+          }
+          return result;
+        } catch (err) {
+          console.error("Exception in getAllPublicEvents(limit):", err);
+          return recentEventsCache.data || [];
+        } finally {
+          inflightRecentEventsPromise = null;
+        }
+      })();
+
+      const limitedResult = await inflightRecentEventsPromise;
+      return limitedResult.slice(0, limit);
+    }
+
+    // 3. Cache completo em sessionStorage (< 10ms)
     if (typeof window !== 'undefined') {
       try {
         const raw = sessionStorage.getItem(SESSION_CACHE_EVENTS_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
-          if (parsed && Array.isArray(parsed.data) && (now - parsed.ts < CACHE_TTL)) {
+          if (parsed && Array.isArray(parsed.data) && parsed.data.length > 0 && (now - parsed.ts < CACHE_TTL)) {
             inMemoryCache.allEvents = { data: parsed.data, ts: parsed.ts };
-            return limit ? parsed.data.slice(0, limit) : parsed.data;
+            return parsed.data;
           }
         }
       } catch (e) {}
     }
 
-    // 3. Reutilização de requisição em andamento (evita requisições concorrentes duplicadas)
+    // 4. Reutilização de requisição em andamento (evita requisições concorrentes duplicadas)
     if (inflightAllEventsPromise) {
-      const all = await inflightAllEventsPromise;
-      return limit ? all.slice(0, limit) : all;
+      return await inflightAllEventsPromise;
     }
 
     inflightAllEventsPromise = (async () => {
       try {
-        // Busca os eventos públicos da plataforma com limite otimizado
+        // Caminho principal: 1 única chamada RPC já filtrada com fotos aprovadas e timeout de 10s
+        const { data: rpcData, error: rpcError } = await supabase.rpc("get_public_events_with_photos", {
+          p_limit: 250,
+        });
+
+        if (!rpcError && Array.isArray(rpcData)) {
+          const result = rpcData.map(mapRpcEvent);
+          if (result.length > 0) {
+            inMemoryCache.allEvents = { data: result, ts: now };
+            recentEventsCache = { data: result.slice(0, 12), ts: now, limit: 12 };
+            if (typeof window !== 'undefined') {
+              try {
+                sessionStorage.setItem(SESSION_CACHE_RECENT_EVENTS_KEY, JSON.stringify({ data: result.slice(0, 12), ts: now, limit: 12 }));
+                sessionStorage.setItem(SESSION_CACHE_EVENTS_KEY, JSON.stringify({ data: result, ts: now }));
+              } catch (e) {}
+            }
+          }
+          return result;
+        }
+
+        if (rpcError) {
+          console.warn("RPC get_public_events_with_photos(250) fallback:", rpcError.message);
+        }
+
+        // Fallback direto na tabela events
         const fetchLimit = 250;
         let { data, error } = await supabase
           .from("events")
@@ -1478,12 +1605,10 @@ export const api = {
 
         if (error) {
           console.error("Error fetching all events:", error);
-          inMemoryCache.allEvents = { data: inMemoryCache.allEvents.data || [], ts: now - CACHE_TTL + 15000 };
           return inMemoryCache.allEvents.data || [];
         }
 
         if (!data || data.length === 0) {
-          inMemoryCache.allEvents = { data: [], ts: now };
           return [];
         }
 
@@ -1502,11 +1627,13 @@ export const api = {
         }
 
         const result = validEvents as unknown as PhotoEvent[];
-        inMemoryCache.allEvents = { data: result, ts: now };
-        if (typeof window !== 'undefined') {
-          try {
-            sessionStorage.setItem(SESSION_CACHE_EVENTS_KEY, JSON.stringify({ data: result, ts: now }));
-          } catch (e) {}
+        if (result.length > 0) {
+          inMemoryCache.allEvents = { data: result, ts: now };
+          if (typeof window !== 'undefined') {
+            try {
+              sessionStorage.setItem(SESSION_CACHE_EVENTS_KEY, JSON.stringify({ data: result, ts: now }));
+            } catch (e) {}
+          }
         }
         return result;
       } catch (err) {
@@ -1517,8 +1644,7 @@ export const api = {
       }
     })();
 
-    const finalResult = await inflightAllEventsPromise;
-    return limit ? finalResult.slice(0, limit) : finalResult;
+    return await inflightAllEventsPromise;
   },
 
   getEventById: async (eventId: string): Promise<PhotoEvent | null> => {
@@ -1663,7 +1789,7 @@ export const api = {
         delete inMemoryCache.photographerEventsCache[k];
       }
     });
-    inMemoryCache.allEvents = { data: null, ts: 0 };
+    clearEventsCache();
 
     return data as PhotoEvent;
   },
