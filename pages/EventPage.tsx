@@ -1,5 +1,5 @@
 
-import React, { useEffect, useState, useRef, useMemo } from 'react';
+import React, { useEffect, useState, useRef, useMemo, useCallback } from 'react';
 import { Photo, User, PhotoEvent, Page } from '../types';
 import api from '../services/api';
 import PhotoCard from '../components/PhotoCard';
@@ -10,6 +10,40 @@ import { getAvatarFallbackUrl } from '../utils/stringUtils';
 
 import FaceSearchModal from '../components/FaceSearchModal';
 import { useToast } from '../contexts/ToastContext';
+
+const EVENT_PHOTOS_PAGE_SIZE = 24;
+
+interface EventPhotoGridProps {
+  photos: Photo[];
+  photographersMap: Record<string, User>;
+  onNavigate: (page: Page) => void;
+  onAddToCart: (photoId: string, imgElement?: HTMLImageElement) => void;
+  onSelectPhoto: (photo: Photo) => void;
+  currentUser?: User | null;
+}
+
+const EventPhotoGrid: React.FC<EventPhotoGridProps> = React.memo(({
+  photos,
+  photographersMap,
+  onNavigate,
+  onAddToCart,
+  onSelectPhoto,
+  currentUser,
+}) => (
+  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-8">
+    {photos.map(photo => (
+      <PhotoCard
+        key={photo.id}
+        photo={photo}
+        photographer={photographersMap[photo.photographer_id]}
+        onNavigate={onNavigate}
+        onAddToCart={onAddToCart}
+        onSelectPhoto={onSelectPhoto}
+        currentUser={currentUser}
+      />
+    ))}
+  </div>
+));
 
 // Helper to safely format event dates in local timezone without UTC shift or Invalid Date bugs
 const formatEventDate = (dateStr: string | null | undefined, options?: Intl.DateTimeFormatOptions): string => {
@@ -54,6 +88,15 @@ const EventPage: React.FC<EventPageProps> = ({ eventId, onNavigate, onAddToCart,
   const menuRef = useRef<HTMLDivElement>(null);
 
   const [selectedFolder, setSelectedFolder] = useState<string>('all');
+  const [visibleCount, setVisibleCount] = useState<number>(EVENT_PHOTOS_PAGE_SIZE);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+
+  // Mapa O(1) de fotógrafos do evento
+  const photographersMap = useMemo(() => {
+    const map: Record<string, User> = {};
+    photographers.forEach(p => { map[p.id] = p; });
+    return map;
+  }, [photographers]);
 
   // Extrair pastas/dias únicos das fotos do evento
   const folders = useMemo(() => {
@@ -66,6 +109,40 @@ const EventPage: React.FC<EventPageProps> = ({ eventId, onNavigate, onAddToCart,
     if (!selectedFolder || selectedFolder === 'all') return photos;
     return photos.filter(p => p.sub_group === selectedFolder);
   }, [photos, selectedFolder]);
+
+  const filteredPhotosRef = useRef<Photo[]>(filteredPhotos);
+  filteredPhotosRef.current = filteredPhotos;
+
+  // Resetar paginação ao trocar de evento ou pasta
+  useEffect(() => {
+    setVisibleCount(EVENT_PHOTOS_PAGE_SIZE);
+  }, [eventId, selectedFolder]);
+
+  const visiblePhotos = useMemo(
+    () => filteredPhotos.slice(0, visibleCount),
+    [filteredPhotos, visibleCount]
+  );
+
+  const hasMorePhotos = visibleCount < filteredPhotos.length;
+
+  // Scroll infinito suave (carrega +24 fotos quando o usuário se aproxima do fim)
+  useEffect(() => {
+    if (!hasMorePhotos || loadingPhotos) return;
+    const target = loadMoreRef.current;
+    if (!target || typeof IntersectionObserver === 'undefined') return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setVisibleCount(prev => Math.min(prev + EVENT_PHOTOS_PAGE_SIZE, filteredPhotosRef.current.length));
+        }
+      },
+      { rootMargin: '400px' }
+    );
+
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasMorePhotos, loadingPhotos, visibleCount]);
 
   // Close menu on outside click
   useEffect(() => {
@@ -89,15 +166,15 @@ const EventPage: React.FC<EventPageProps> = ({ eventId, onNavigate, onAddToCart,
     return () => window.removeEventListener('popstate', handlePopState);
   }, [selectedPhotoIndex]);
 
-  const handleOpenPhoto = (photo: Photo) => {
-    const idx = filteredPhotos.findIndex(p => p.id === photo.id);
+  const handleOpenPhoto = useCallback((photo: Photo) => {
+    const idx = filteredPhotosRef.current.findIndex(p => p.id === photo.id);
     if (idx !== -1) {
       if (!window.history.state?.lightboxOpen) {
         window.history.pushState({ lightboxOpen: true }, '');
       }
       setSelectedPhotoIndex(idx);
     }
-  };
+  }, []);
 
   const handleCloseLightbox = () => {
     if (window.history.state?.lightboxOpen) {
@@ -179,31 +256,51 @@ const EventPage: React.FC<EventPageProps> = ({ eventId, onNavigate, onAddToCart,
   ];
 
   useEffect(() => {
+    let isMounted = true;
     setSelectedFolder('all');
-    api.getEventById(eventId).then(setEvent).catch(() => null).finally(() => setLoadingEvent(false));
+    setLoadingEvent(true);
+    setLoadingPhotos(true);
 
-    Promise.all([
-      api.getPhotosByEventId(eventId),
-      api.getPhotographers(),
-    ]).then(([eventPhotos, allPhotographers]) => {
-      const active = allPhotographers.filter(p => p.is_active);
+    const eventPromise = api.getEventById(eventId).catch(() => null);
+    const photosPromise = api.getPhotosByEventId(eventId).catch(() => [] as Photo[]);
+
+    eventPromise.then(ev => {
+      if (!isMounted) return;
+      setEvent(ev);
+      setLoadingEvent(false);
+    });
+
+    Promise.all([eventPromise, photosPromise]).then(async ([ev, eventPhotos]) => {
+      if (!isMounted) return;
+      const neededIds = Array.from(new Set([
+        ...(ev?.photographer_id ? [ev.photographer_id] : []),
+        ...eventPhotos.map(p => p.photographer_id).filter(Boolean),
+      ]));
+
+      const eventPhotographers = neededIds.length > 0
+        ? await api.getUsersBasicByIds(neededIds)
+        : [];
+
+      if (!isMounted) return;
+      const active = eventPhotographers.filter(p => p.is_active !== false);
       const activeIds = new Set(active.map(p => p.id));
+
       setPhotos(eventPhotos.filter(p => activeIds.has(p.photographer_id)));
       setPhotographers(active);
       setLoadingPhotos(false);
-    }).catch(() => setLoadingPhotos(false));
+    }).catch(() => {
+      if (isMounted) setLoadingPhotos(false);
+    });
+
+    return () => { isMounted = false; };
   }, [eventId]);
 
   // Find photographer once event and photographers are loaded
   useEffect(() => {
-    if (event && photographers.length > 0) {
-      const p = photographers.find(p => p.id === event.photographer_id) || null;
-      setPhotographer(p);
+    if (event && event.photographer_id) {
+      setPhotographer(photographersMap[event.photographer_id] || null);
     }
-  }, [event, photographers]);
-
-  const getPhotographerForPhoto = (photographerId: string) =>
-    photographers.find(p => p.id === photographerId);
+  }, [event, photographersMap]);
 
   if (loadingEvent) {
     return (
@@ -599,19 +696,31 @@ const EventPage: React.FC<EventPageProps> = ({ eventId, onNavigate, onAddToCart,
                       ))}
                     </div>
                   ) : filteredPhotos.length > 0 ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-8">
-                      {filteredPhotos.map(photo => (
-                        <PhotoCard
-                          key={photo.id}
-                          photo={photo}
-                          photographer={getPhotographerForPhoto(photo.photographer_id)}
-                          onNavigate={onNavigate}
-                          onAddToCart={onAddToCart}
-                          onSelectPhoto={handleOpenPhoto}
-                          currentUser={currentUser}
-                        />
-                      ))}
-                    </div>
+                    <>
+                      <EventPhotoGrid
+                        photos={visiblePhotos}
+                        photographersMap={photographersMap}
+                        onNavigate={onNavigate}
+                        onAddToCart={onAddToCart}
+                        onSelectPhoto={handleOpenPhoto}
+                        currentUser={currentUser}
+                      />
+
+                      {hasMorePhotos && (
+                        <div ref={loadMoreRef} className="mt-10 flex flex-col items-center gap-3">
+                          <p className="text-xs text-neutral-400">
+                            Mostrando {visiblePhotos.length} de {filteredPhotos.length} fotos
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setVisibleCount(prev => Math.min(prev + EVENT_PHOTOS_PAGE_SIZE, filteredPhotos.length))}
+                            className="px-6 py-2.5 text-sm font-semibold text-primary bg-primary/10 hover:bg-primary/15 border border-primary/20 rounded-full transition-colors cursor-pointer"
+                          >
+                            Carregar mais fotos
+                          </button>
+                        </div>
+                      )}
+                    </>
                   ) : (
                     <div className="text-center py-20">
                       <svg className="w-16 h-16 text-neutral-200 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -777,6 +886,7 @@ const EventPage: React.FC<EventPageProps> = ({ eventId, onNavigate, onAddToCart,
           }}
           cartItems={cartItems}
           currentUser={currentUser}
+          photographersMap={photographersMap}
         />
       )}
     </div>

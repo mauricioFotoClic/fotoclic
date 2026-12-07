@@ -1235,6 +1235,22 @@ export const api = {
     clearCategoriesCache();
     return true;
   },
+  getUsersBasicByIds: async (userIds: string[]): Promise<User[]> => {
+    const uniqueIds = Array.from(new Set(userIds.filter(Boolean)));
+    if (uniqueIds.length === 0) return [];
+
+    const { data, error } = await supabase
+      .from("users")
+      .select("id, name, avatar_url, slug, is_active, role, location")
+      .in("id", uniqueIds);
+
+    if (error) {
+      console.error("Error fetching basic users by IDs:", error);
+      return [];
+    }
+
+    return (data || []).map(mapUser);
+  },
   getPhotographers: async (forceRefresh = false): Promise<PhotographerWithStats[]> => {
     const now = Date.now();
     if (!forceRefresh && photographersCache && (now - photographersCache.ts < CACHE_TTL_MS)) {

@@ -16,6 +16,7 @@ interface PhotoDetailModalProps {
     onBuy: (photoId: string) => void;
     cartItems?: string[];
     currentUser?: User | null;
+    photographersMap?: Record<string, User>;
 }
 
 const PhotoDetailModal: React.FC<PhotoDetailModalProps> = ({
@@ -27,7 +28,8 @@ const PhotoDetailModal: React.FC<PhotoDetailModalProps> = ({
     onAddToCart,
     onBuy,
     cartItems = [],
-    currentUser
+    currentUser,
+    photographersMap
 }) => {
     const isGalleryMode = photos.length > 0;
     const [localIndex, setLocalIndex] = useState<number>(initialIndex);
@@ -108,6 +110,11 @@ const PhotoDetailModal: React.FC<PhotoDetailModalProps> = ({
             return;
         }
 
+        if (photographersMap && photographersMap[targetPhotographerId]) {
+            setPhotographer(photographersMap[targetPhotographerId]);
+            return;
+        }
+
         if (photographerCache[targetPhotographerId]) {
             setPhotographer(photographerCache[targetPhotographerId]);
             return;
@@ -123,7 +130,7 @@ const PhotoDetailModal: React.FC<PhotoDetailModalProps> = ({
             .catch(err => console.error("Failed to load photographer", err));
 
         return () => { isMounted = false; };
-    }, [photo?.photographer_id, photographerCache]);
+    }, [photo?.photographer_id, photographerCache, photographersMap]);
 
     // Aggressive multi-photo Preloader for instant 0ms switching
     useEffect(() => {
@@ -609,45 +616,73 @@ const PhotoDetailModal: React.FC<PhotoDetailModalProps> = ({
                 </div>
             </main>
 
-            {/* ── Bottom Mini Thumbnail Strip (Desktop & Tablet) ─────────── */}
-            {isGalleryMode && photos.length > 1 && (
-                <footer 
-                    className="hidden sm:flex items-center px-4 py-2 border-t border-white/10 bg-neutral-900/80 backdrop-blur-md overflow-x-auto flex-shrink-0 z-30"
-                    onClick={(e) => e.stopPropagation()}
-                    ref={thumbnailsRef}
-                >
-                    <div className="flex items-center space-x-2 mx-auto py-1">
-                        {photos.map((p, index) => {
-                            const isSelected = index === activeIndex;
-                            return (
+            {/* ── Bottom Mini Thumbnail Strip (Desktop & Tablet - Janela Deslizante Otimizada) ── */}
+            {isGalleryMode && photos.length > 1 && (() => {
+                const THUMB_WINDOW_RADIUS = 15;
+                const windowStart = Math.max(0, activeIndex - THUMB_WINDOW_RADIUS);
+                const windowEnd = Math.min(photos.length, activeIndex + THUMB_WINDOW_RADIUS + 1);
+                const visibleThumbs = photos.slice(windowStart, windowEnd);
+
+                return (
+                    <footer 
+                        className="hidden sm:flex items-center px-4 py-2 border-t border-white/10 bg-neutral-900/80 backdrop-blur-md overflow-x-auto flex-shrink-0 z-30"
+                        onClick={(e) => e.stopPropagation()}
+                        ref={thumbnailsRef}
+                    >
+                        <div className="flex items-center space-x-2 mx-auto py-1">
+                            {windowStart > 0 && (
                                 <button
-                                    key={p.id}
-                                    data-thumb-index={index}
-                                    onClick={() => goToIndex(index)}
-                                    className={`relative flex-shrink-0 w-12 h-12 rounded-lg overflow-hidden transition-all duration-150 cursor-pointer ${
-                                        isSelected 
-                                            ? 'ring-2 ring-primary scale-110 opacity-100 shadow-md' 
-                                            : 'opacity-50 hover:opacity-85 hover:scale-105'
-                                    }`}
-                                    title={p.title || `Foto ${index + 1}`}
+                                    type="button"
+                                    onClick={() => goToIndex(Math.max(0, windowStart - 1))}
+                                    className="flex-shrink-0 px-2 h-12 rounded-lg bg-white/5 hover:bg-white/15 text-neutral-300 text-xs font-semibold transition-colors cursor-pointer"
+                                    title="Ver miniaturas anteriores"
                                 >
-                                    <img
-                                        src={getOptimizedImageUrl(p.thumb_url || p.preview_url, 120, 60)}
-                                        alt={p.title}
-                                        className="w-full h-full object-cover"
-                                        loading="lazy"
-                                    />
-                                    {p.media_type === 'video' && (
-                                        <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
-                                            <svg className="w-4 h-4 text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
-                                        </div>
-                                    )}
+                                    « {windowStart}
                                 </button>
-                            );
-                        })}
-                    </div>
-                </footer>
-            )}
+                            )}
+                            {visibleThumbs.map((p, offset) => {
+                                const realIndex = windowStart + offset;
+                                const isSelected = realIndex === activeIndex;
+                                return (
+                                    <button
+                                        key={p.id}
+                                        data-thumb-index={realIndex}
+                                        onClick={() => goToIndex(realIndex)}
+                                        className={`relative flex-shrink-0 w-12 h-12 rounded-lg overflow-hidden transition-all duration-150 cursor-pointer ${
+                                            isSelected 
+                                                ? 'ring-2 ring-primary scale-110 opacity-100 shadow-md' 
+                                                : 'opacity-50 hover:opacity-85 hover:scale-105'
+                                        }`}
+                                        title={p.title || `Foto ${realIndex + 1}`}
+                                    >
+                                        <img
+                                            src={getOptimizedImageUrl(p.thumb_url || p.preview_url, 120, 60)}
+                                            alt={p.title}
+                                            className="w-full h-full object-cover"
+                                            loading="lazy"
+                                        />
+                                        {p.media_type === 'video' && (
+                                            <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
+                                                <svg className="w-4 h-4 text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                                            </div>
+                                        )}
+                                    </button>
+                                );
+                            })}
+                            {windowEnd < photos.length && (
+                                <button
+                                    type="button"
+                                    onClick={() => goToIndex(Math.min(photos.length - 1, windowEnd))}
+                                    className="flex-shrink-0 px-2 h-12 rounded-lg bg-white/5 hover:bg-white/15 text-neutral-300 text-xs font-semibold transition-colors cursor-pointer"
+                                    title="Ver próximas miniaturas"
+                                >
+                                    +{photos.length - windowEnd} »
+                                </button>
+                            )}
+                        </div>
+                    </footer>
+                );
+            })()}
         </div>
     );
 };
