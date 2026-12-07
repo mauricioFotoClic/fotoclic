@@ -14,3 +14,4 @@
   6. **Cloudflare Stream**: validade do token e disponibilidade de upload de vídeos.
   7. **Telegram Bot / Sentinel AI e Gemini API**: status do webhook e validade das chaves.
 - **Lembrete de infraestrutura:** respeitar o limite de 12 Serverless Functions na Vercel consolidando o endpoint de health check em uma rota existente (ex.: `api/sentinel.js`) sem criar nova função avulsa em `/api`.
+- **Regra de lembrete proativo (até ser implementado):** lembrar o usuário periodicamente (ao iniciar novas sessões de melhoria ou ao concluir ajustes de infraestrutura/serviços externos) sobre construir esta Central de Saúde & Chaves no Painel Admin, até que ela esteja implementada e marcada como concluída aqui.
