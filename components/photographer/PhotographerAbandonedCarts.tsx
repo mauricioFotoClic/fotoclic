@@ -17,6 +17,17 @@ const CartIcon = () => <svg xmlns="http://www.w3.org/2000/svg" width="48" height
 const CheckCircle = () => <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>;
 const XCircle = () => <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>;
 const ChevronDown = () => <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>;
+const EyeIcon = () => <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>;
+const ClockIcon = () => <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>;
+
+const formatCartDateTime = (dateValue?: string): string => {
+    if (!dateValue) return '';
+    const parsed = new Date(dateValue);
+    if (isNaN(parsed.getTime())) return '';
+    const datePart = parsed.toLocaleDateString('pt-BR');
+    const timePart = parsed.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    return `${datePart} às ${timePart}`;
+};
 
 type CartStatus = 'pending' | 'recovered' | 'contacted' | 'converted' | 'lost';
 
@@ -31,6 +42,36 @@ const PhotographerAbandonedCarts: React.FC<PhotographerAbandonedCartsProps> = ({
     const [availableCoupons, setAvailableCoupons] = useState<Coupon[]>([]);
     const [selectedCart, setSelectedCart] = useState<AbandonedCart | null>(null);
     const [openStatusDropdown, setOpenStatusDropdown] = useState<string | null>(null);
+
+    // Photo Preview Modal State (Lightbox de fotos do carrinho)
+    const [viewingCart, setViewingCart] = useState<AbandonedCart | null>(null);
+    const [viewingItemIndex, setViewingItemIndex] = useState<number>(0);
+
+    const handleOpenPhotoViewer = (cart: AbandonedCart, initialIndex = 0) => {
+        if (!cart.items || cart.items.length === 0) return;
+        setViewingCart(cart);
+        setViewingItemIndex(Math.min(initialIndex, cart.items.length - 1));
+    };
+
+    const handleClosePhotoViewer = () => {
+        setViewingCart(null);
+        setViewingItemIndex(0);
+    };
+
+    useEffect(() => {
+        if (!viewingCart) return;
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                handleClosePhotoViewer();
+            } else if (e.key === 'ArrowRight') {
+                setViewingItemIndex(prev => (prev + 1) % viewingCart.items.length);
+            } else if (e.key === 'ArrowLeft') {
+                setViewingItemIndex(prev => (prev - 1 + viewingCart.items.length) % viewingCart.items.length);
+            }
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [viewingCart]);
 
     useEffect(() => {
         const fetchCarts = async () => {
@@ -231,15 +272,39 @@ const PhotographerAbandonedCarts: React.FC<PhotographerAbandonedCartsProps> = ({
                                     </div>
                                     
                                     <div className="flex items-center justify-between mb-4 bg-neutral-50 p-3 rounded-lg border border-neutral-100">
-                                        <div className="flex items-center gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => handleOpenPhotoViewer(cart, 0)}
+                                            className="flex items-center gap-2.5 text-left group cursor-pointer"
+                                            title="Clique para ver as fotos em tamanho grande"
+                                        >
                                             <div className="flex -space-x-2">
                                                 {cart.items.slice(0, 3).map((item, i) => (
-                                                    <img key={i} src={item.preview_url} alt="item" className="inline-block h-8 w-8 rounded-full ring-2 ring-white object-cover" />
+                                                    <img
+                                                        key={i}
+                                                        src={item.preview_url}
+                                                        alt={item.title || 'Foto no carrinho'}
+                                                        className="inline-block h-10 w-10 rounded-lg ring-2 ring-white object-cover shadow-xs group-hover:scale-105 transition-transform"
+                                                    />
                                                 ))}
+                                                {cart.items.length > 3 && (
+                                                    <span className="inline-flex items-center justify-center h-10 w-10 rounded-lg ring-2 ring-white bg-neutral-800 text-white text-xs font-bold">
+                                                        +{cart.items.length - 3}
+                                                    </span>
+                                                )}
                                             </div>
-                                            <span className="text-xs font-medium text-neutral-600">{cart.items.length} itens</span>
-                                        </div>
-                                        <div className="text-right">
+                                            <div>
+                                                <span className="text-xs font-bold text-primary-dark flex items-center gap-1 group-hover:underline">
+                                                    <EyeIcon />
+                                                    Ver {cart.items.length} foto{cart.items.length !== 1 ? 's' : ''}
+                                                </span>
+                                                <span className="text-[11px] text-neutral-500 flex items-center gap-1 mt-0.5">
+                                                    <ClockIcon />
+                                                    {formatCartDateTime(cart.date)}
+                                                </span>
+                                            </div>
+                                        </button>
+                                        <div className="text-right shrink-0">
                                             <p className="text-[10px] text-neutral-400 uppercase font-bold tracking-wider mb-0.5">Potencial</p>
                                             <p className="font-bold text-green-600">R$ {totalValue.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</p>
                                         </div>
@@ -349,23 +414,53 @@ const PhotographerAbandonedCarts: React.FC<PhotographerAbandonedCartsProps> = ({
                                             </td>
                                             
                                             <td className="p-4 text-center">
-                                                <div className="flex flex-col items-center justify-center">
-                                                    <div className="flex -space-x-2 overflow-hidden mb-1">
+                                                <div className="flex flex-col items-center justify-center gap-1.5">
+                                                    <div className="flex items-center justify-center -space-x-2">
                                                         {cart.items.slice(0, 3).map((item, i) => (
-                                                            <img key={i} src={item.preview_url} alt="item" className="inline-block h-8 w-8 rounded-full ring-2 ring-white object-cover" />
+                                                            <button
+                                                                key={item.photo_id || i}
+                                                                type="button"
+                                                                onClick={() => handleOpenPhotoViewer(cart, i)}
+                                                                title={`Ampliar: ${item.title || 'Foto'}`}
+                                                                className="relative inline-block h-11 w-11 rounded-lg ring-2 ring-white overflow-hidden shadow-sm hover:z-10 hover:scale-110 transition-transform cursor-pointer bg-neutral-100"
+                                                            >
+                                                                <img
+                                                                    src={item.preview_url}
+                                                                    alt={item.title || 'item'}
+                                                                    className="w-full h-full object-cover"
+                                                                />
+                                                            </button>
                                                         ))}
+                                                        {cart.items.length > 3 && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleOpenPhotoViewer(cart, 3)}
+                                                                title={`Ver todas as ${cart.items.length} fotos`}
+                                                                className="inline-flex items-center justify-center h-11 w-11 rounded-lg ring-2 ring-white bg-neutral-900 text-white text-xs font-bold shadow-sm hover:scale-105 transition-transform cursor-pointer"
+                                                            >
+                                                                +{cart.items.length - 3}
+                                                            </button>
+                                                        )}
                                                     </div>
-                                                    <span className="text-xs font-medium text-neutral-500 bg-neutral-100 px-2 py-0.5 rounded-full">
-                                                        {cart.items.length} foto(s)
-                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleOpenPhotoViewer(cart, 0)}
+                                                        className="inline-flex items-center gap-1 text-xs font-semibold text-primary-dark bg-primary/10 hover:bg-primary/20 px-2.5 py-0.5 rounded-full transition-colors cursor-pointer"
+                                                    >
+                                                        <EyeIcon />
+                                                        <span>Ver {cart.items.length} foto{cart.items.length !== 1 ? 's' : ''}</span>
+                                                    </button>
                                                 </div>
                                             </td>
                                             
                                             <td className="p-4 text-right">
-                                                <span className="font-display font-bold text-lg text-green-600">
+                                                <span className="font-display font-bold text-lg text-green-600 block">
                                                     R$ {totalValue.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                                                 </span>
-                                                <div className="text-[10px] text-neutral-400">{new Date(cart.date).toLocaleDateString('pt-BR')}</div>
+                                                <div className="inline-flex items-center justify-end gap-1 text-[11px] font-medium text-neutral-500 mt-0.5">
+                                                    <ClockIcon />
+                                                    <span>{formatCartDateTime(cart.date)}</span>
+                                                </div>
                                             </td>
                                             
                                             <td className="p-4">
@@ -487,6 +582,148 @@ const PhotographerAbandonedCarts: React.FC<PhotographerAbandonedCartsProps> = ({
                     )}
                 </div>
             </Modal>
+
+            {/* Modal Lightbox: Visualização Ampliada das Fotos no Carrinho */}
+            {viewingCart && viewingCart.items[viewingItemIndex] && (() => {
+                const activeItem = viewingCart.items[viewingItemIndex];
+                const cartTotal = viewingCart.items.reduce((acc, item) => acc + item.price, 0);
+                const hasMultiple = viewingCart.items.length > 1;
+
+                return (
+                    <div
+                        className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
+                        onClick={handleClosePhotoViewer}
+                    >
+                        <div
+                            className="bg-neutral-900 border border-white/10 rounded-2xl shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden"
+                            onClick={(e) => e.stopPropagation()}
+                        >
+                            {/* Cabeçalho do Modal */}
+                            <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/10 bg-neutral-950/60 gap-3">
+                                <div className="min-w-0">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                        <h3 className="text-white font-bold text-sm sm:text-base truncate">
+                                            Carrinho de {viewingCart.userName}
+                                        </h3>
+                                        <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-primary/20 text-primary border border-primary/30">
+                                            Foto {viewingItemIndex + 1} de {viewingCart.items.length}
+                                        </span>
+                                    </div>
+                                    <p className="text-xs text-neutral-400 flex items-center gap-1.5 mt-0.5">
+                                        <ClockIcon />
+                                        <span>Adicionada em {formatCartDateTime(viewingCart.date)}</span>
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={handleClosePhotoViewer}
+                                    className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                                    title="Fechar (Esc)"
+                                >
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                                    </svg>
+                                </button>
+                            </div>
+
+                            {/* Palco da Foto Ampliada */}
+                            <div className="relative flex-1 bg-black/90 flex items-center justify-center min-h-[280px] sm:min-h-[420px] p-4 overflow-hidden">
+                                {hasMultiple && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setViewingItemIndex(prev => (prev - 1 + viewingCart.items.length) % viewingCart.items.length)}
+                                        className="absolute left-3 z-10 w-10 h-10 rounded-full bg-black/60 hover:bg-black/85 border border-white/15 text-white flex items-center justify-center transition-all cursor-pointer"
+                                        title="Foto anterior (←)"
+                                    >
+                                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                                            <polyline points="15 18 9 12 15 6"></polyline>
+                                        </svg>
+                                    </button>
+                                )}
+
+                                <img
+                                    src={activeItem.preview_url}
+                                    alt={activeItem.title || 'Foto no carrinho'}
+                                    className="max-h-[58vh] max-w-full object-contain rounded-lg shadow-2xl select-none"
+                                />
+
+                                {hasMultiple && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setViewingItemIndex(prev => (prev + 1) % viewingCart.items.length)}
+                                        className="absolute right-3 z-10 w-10 h-10 rounded-full bg-black/60 hover:bg-black/85 border border-white/15 text-white flex items-center justify-center transition-all cursor-pointer"
+                                        title="Próxima foto (→)"
+                                    >
+                                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                                            <polyline points="9 18 15 12 9 6"></polyline>
+                                        </svg>
+                                    </button>
+                                )}
+                            </div>
+
+                            {/* Rodapé com Detalhes da Foto + Miniaturas */}
+                            <div className="px-5 py-4 bg-neutral-900 border-t border-white/10 space-y-3">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    <div className="min-w-0">
+                                        <p className="text-white font-semibold text-sm truncate" title={activeItem.title}>
+                                            {activeItem.title || 'Foto sem título'}
+                                        </p>
+                                        <p className="text-xs text-neutral-400 mt-0.5">
+                                            Valor desta foto:{' '}
+                                            <span className="text-emerald-400 font-bold">
+                                                R$ {Number(activeItem.price || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                                            </span>
+                                            {hasMultiple && (
+                                                <span className="ml-2 text-neutral-500">
+                                                    • Total no carrinho: R$ {cartTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                                                </span>
+                                            )}
+                                        </p>
+                                    </div>
+
+                                    {viewingCart.userPhone && viewingCart.status !== 'converted' && viewingCart.status !== 'lost' && (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                handleWhatsAppContact(viewingCart, 'recover');
+                                            }}
+                                            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-[#25D366] hover:bg-[#20bd5a] rounded-lg shadow-sm transition-colors shrink-0 cursor-pointer"
+                                        >
+                                            <WhatsAppIcon />
+                                            Abordar no WhatsApp
+                                        </button>
+                                    )}
+                                </div>
+
+                                {hasMultiple && (
+                                    <div className="flex items-center gap-2 overflow-x-auto pt-1 pb-0.5">
+                                        {viewingCart.items.map((item, idx) => (
+                                            <button
+                                                key={item.photo_id || idx}
+                                                type="button"
+                                                onClick={() => setViewingItemIndex(idx)}
+                                                className={`relative flex-shrink-0 w-14 h-14 rounded-lg overflow-hidden transition-all cursor-pointer ${
+                                                    idx === viewingItemIndex
+                                                        ? 'ring-2 ring-primary scale-105 opacity-100'
+                                                        : 'opacity-50 hover:opacity-85'
+                                                }`}
+                                                title={item.title || `Foto ${idx + 1}`}
+                                            >
+                                                <img
+                                                    src={item.preview_url}
+                                                    alt={item.title || `Foto ${idx + 1}`}
+                                                    className="w-full h-full object-cover"
+                                                />
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                );
+            })()}
 
             {notification && (
                 <Toast
