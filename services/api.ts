@@ -26,6 +26,7 @@ import {
   EventCollaborator,
   EventAnalyticsItem,
   DailyEventViewPoint,
+  PhotographerEventAnalyticsItem,
 } from "../types";
 import { supabase } from "./supabaseClient";
 import bcrypt from "bcryptjs";
@@ -4346,6 +4347,45 @@ export const api = {
   getAdminEventsDailyViews: async (days: number = 14): Promise<DailyEventViewPoint[]> => {
     const { data, error } = await supabase.rpc("get_admin_events_daily_views", {
       p_days: days,
+    });
+    if (error) throw error;
+    return (data || []).map((row: any) => ({
+      view_date: row.view_date,
+      total_views: Number(row.total_views || 0),
+      unique_visitors: Number(row.unique_visitors || 0),
+    }));
+  },
+
+  getPhotographerEventsAnalytics: async (
+    photographerId?: string,
+    days?: number | null
+  ): Promise<PhotographerEventAnalyticsItem[]> => {
+    const { data, error } = await supabase.rpc("get_photographer_events_analytics", {
+      p_days: days && days > 0 ? days : null,
+      p_photographer_id: photographerId || null,
+    });
+    if (error) throw error;
+    return (data || []).map((row: any) => ({
+      ...row,
+      total_views: Number(row.total_views || 0),
+      unique_visitors: Number(row.unique_visitors || 0),
+      photos_count: Number(row.photos_count || 0),
+      sales_count: Number(row.sales_count || 0),
+      gross_revenue: Number(row.gross_revenue || 0),
+      total_fees: Number(row.total_fees || 0),
+      net_revenue: Number(row.net_revenue || 0),
+      conversion_rate: Number(row.conversion_rate || 0),
+      sources_breakdown: row.sources_breakdown && typeof row.sources_breakdown === "object" ? row.sources_breakdown : {},
+    }));
+  },
+
+  getPhotographerEventsDailyViews: async (
+    photographerId?: string,
+    days: number = 14
+  ): Promise<DailyEventViewPoint[]> => {
+    const { data, error } = await supabase.rpc("get_photographer_events_daily_views", {
+      p_days: days,
+      p_photographer_id: photographerId || null,
     });
     if (error) throw error;
     return (data || []).map((row: any) => ({

@@ -90,6 +90,7 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
     const [photos, setPhotos] = useState<Photo[]>([]);
     const [categories, setCategories] = useState<Category[]>([]);
     const [eventPhotoCounts, setEventPhotoCounts] = useState<Record<string, number>>({});
+    const [eventViewsMap, setEventViewsMap] = useState<Record<string, number>>({});
     const [myRequest, setMyRequest] = useState<any>(null); // New state for storage request
     const [loading, setLoading] = useState(true);
     const stopBulkRef = useRef(false);
@@ -170,21 +171,27 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
     const fetchData = useCallback(async () => {
         try {
             setLoading(true);
-            const [eventsData, categoriesData, statsData, myRequestData] = await Promise.all([
+            const [eventsData, categoriesData, statsData, myRequestData, analyticsData] = await Promise.all([
                 api.getPhotographerEvents(user.id, user.email),
                 api.getCategories(),
                 api.getPhotographerStats(user.id),
-                api.getMyLatestStorageRequest()
+                api.getMyLatestStorageRequest(),
+                api.getPhotographerEventsAnalytics(user.id, null).catch(() => [])
             ]);
             const eventIds = eventsData.map(e => e.id);
             const countsData = eventIds.length > 0
                 ? await api.getEventPhotoCounts(user.id, eventIds, false, true)
                 : {};
+            const viewsMap: Record<string, number> = {};
+            analyticsData.forEach(item => {
+                viewsMap[item.event_id] = item.total_views;
+            });
             setEvents(eventsData);
             setCategories(categoriesData);
             setStats(statsData);
             setMyRequest(myRequestData);
             setEventPhotoCounts(countsData);
+            setEventViewsMap(viewsMap);
         } catch (error) {
             console.error("Failed to fetch data", error);
         } finally {
@@ -1161,11 +1168,17 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
                                             className={`p-4 ${isPendingInvite ? 'cursor-default' : 'cursor-pointer'}`}
                                             onClick={() => handleViewEvent(event)}
                                         >
-                                            <div className="flex justify-between items-start mb-2">
+                                            <div className="flex justify-between items-start gap-2 mb-2">
                                                 <h3 className="font-bold text-lg text-neutral-800 line-clamp-1 group-hover:text-primary transition-colors">{event.name}</h3>
-                                                <span className="bg-neutral-100 text-neutral-600 text-xs px-2 py-1 rounded-full whitespace-nowrap">
-                                                    {eventPhotoCount} fotos
-                                                </span>
+                                                <div className="flex items-center gap-1.5 shrink-0">
+                                                    <span className="bg-blue-50 text-blue-700 border border-blue-100 text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap inline-flex items-center gap-1" title="Total de visitas de clientes neste evento">
+                                                        <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                                                        {(eventViewsMap[event.id] || 0).toLocaleString('pt-BR')}
+                                                    </span>
+                                                    <span className="bg-neutral-100 text-neutral-600 text-xs px-2 py-0.5 rounded-full whitespace-nowrap">
+                                                        {eventPhotoCount} fotos
+                                                    </span>
+                                                </div>
                                             </div>
                                             <p className="text-sm text-neutral-500 mb-2">{getCategoryName(event.category_id)}</p>
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
-import { User, PhotographerBalance, Sale, Photo } from '../../types';
+import { User, PhotographerBalance, Sale, Photo, PhotographerEventAnalyticsItem } from '../../types';
 import api from '../../services/api';
 import Spinner from '../Spinner';
 
@@ -56,6 +56,7 @@ const PhotographerDashboard: React.FC<PhotographerDashboardProps> = ({ user, set
     const [balance, setBalance] = useState<PhotographerBalance | null>(null);
     const [sales, setSales] = useState<Sale[]>([]);
     const [photos, setPhotos] = useState<Photo[]>([]);
+    const [eventAnalytics, setEventAnalytics] = useState<PhotographerEventAnalyticsItem[]>([]);
     const [abandonedCartsCount, setAbandonedCartsCount] = useState(0);
     const [loading, setLoading] = useState(true);
     const [hasNotified, setHasNotified] = useState(false);
@@ -68,16 +69,18 @@ const PhotographerDashboard: React.FC<PhotographerDashboardProps> = ({ user, set
     const fetchData = useCallback(async () => {
         try {
             setLoading(true);
-            const [balanceData, salesData, photosData, abandonedData, freshUser] = await Promise.all([
+            const [balanceData, salesData, photosData, abandonedData, freshUser, analyticsData] = await Promise.all([
                 api.getPhotographerBalanceById(user.id),
                 api.getSalesByPhotographerId(user.id, 100),
                 api.getPhotosByPhotographerId(user.id),
                 api.getAbandonedCartsByPhotographerId(user.id),
-                api.getPhotographerById(user.id)
+                api.getPhotographerById(user.id),
+                api.getPhotographerEventsAnalytics(user.id, 30).catch(() => [] as PhotographerEventAnalyticsItem[])
             ]);
             setBalance(balanceData || null);
             setSales(salesData);
             setPhotos(photosData);
+            setEventAnalytics(analyticsData);
             if (freshUser) {
                 setFullUser(freshUser);
             }
@@ -346,6 +349,116 @@ const PhotographerDashboard: React.FC<PhotographerDashboardProps> = ({ user, set
                     </div>
                 </div>
             </div>
+
+            {/* Resumo Executivo: Seu Melhor Evento & Top 5 (30 dias) */}
+            {(() => {
+                const topEvents = eventAnalytics.slice(0, 5);
+                const bestEvent = topEvents[0] || null;
+                const totalViews30d = eventAnalytics.reduce((acc, e) => acc + e.total_views, 0);
+                const maxViews = Math.max(1, ...topEvents.map(e => e.total_views));
+                const fmt = (v: number) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+                return (
+                    <div className="mt-6 bg-white p-6 rounded-lg shadow-md border-t-4 border-primary">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+                            <div>
+                                <h2 className="text-xl font-display font-bold text-primary-dark flex items-center gap-2">
+                                    <span>🏆</span> Seu Melhor Evento (Últimos 30 dias)
+                                </h2>
+                                <p className="text-xs text-neutral-500 mt-0.5">
+                                    {totalViews30d.toLocaleString('pt-BR')} visita(s) de clientes nos seus {eventAnalytics.length} evento(s)
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setView('events-analytics')}
+                                className="px-4 py-2 text-xs font-bold text-white bg-primary hover:bg-primary-dark rounded-full transition-colors shadow-sm cursor-pointer self-start sm:self-auto"
+                            >
+                                Ver desempenho completo ➔
+                            </button>
+                        </div>
+
+                        {bestEvent && (bestEvent.total_views > 0 || bestEvent.sales_count > 0) ? (
+                            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                                {/* Card Destaque #1 */}
+                                <div className="bg-gradient-to-br from-neutral-900 to-neutral-800 text-white p-5 rounded-xl flex flex-col justify-between">
+                                    <div>
+                                        <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-400/30 mb-3">
+                                            #1 Melhor Evento
+                                        </span>
+                                        <h3 className="text-lg font-display font-bold leading-snug line-clamp-2" title={bestEvent.event_name}>
+                                            {bestEvent.event_name}
+                                        </h3>
+                                        <p className="text-xs text-neutral-300 mt-1.5">
+                                            {bestEvent.total_views.toLocaleString('pt-BR')} visitas • {bestEvent.unique_visitors} único(s) • {bestEvent.conversion_rate.toFixed(1).replace('.', ',')}% conv.
+                                        </p>
+                                    </div>
+                                    <div className="mt-4 pt-3.5 border-t border-white/10 space-y-1 text-xs">
+                                        <div className="flex justify-between text-neutral-300">
+                                            <span>Valor Bruto ({bestEvent.sales_count} venda{bestEvent.sales_count !== 1 ? 's' : ''}):</span>
+                                            <span className="font-semibold text-white">{fmt(bestEvent.gross_revenue)}</span>
+                                        </div>
+                                        <div className="flex justify-between text-rose-300">
+                                            <span>Taxas (Plataforma + Gateway):</span>
+                                            <span className="font-semibold">- {fmt(bestEvent.total_fees)}</span>
+                                        </div>
+                                        <div className="flex justify-between text-emerald-400 font-bold text-sm pt-1 border-t border-white/10">
+                                            <span>Líquido (Você Recebe):</span>
+                                            <span>{fmt(bestEvent.net_revenue)}</span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Top 5 Eventos do Fotógrafo */}
+                                <div className="lg:col-span-2 divide-y divide-neutral-100">
+                                    {topEvents.map((ev, index) => {
+                                        const pct = ev.total_views > 0 ? Math.max(6, Math.round((ev.total_views / maxViews) * 100)) : 0;
+                                        return (
+                                            <div key={ev.event_id} className="py-2.5 first:pt-0 last:pb-0 flex items-center gap-3">
+                                                <span className={`w-6 h-6 rounded-full text-xs font-extrabold flex items-center justify-center shrink-0 ${
+                                                    index === 0 ? 'bg-amber-100 text-amber-800' : 'bg-neutral-100 text-neutral-600'
+                                                }`}>
+                                                    {index + 1}
+                                                </span>
+                                                <div className="min-w-0 flex-1">
+                                                    <div className="flex items-center justify-between gap-2">
+                                                        <p className="font-semibold text-sm text-neutral-800 truncate" title={ev.event_name}>
+                                                            {ev.event_name}
+                                                        </p>
+                                                        <span className="text-xs font-bold text-neutral-900 shrink-0">
+                                                            {ev.total_views.toLocaleString('pt-BR')} visitas
+                                                        </span>
+                                                    </div>
+                                                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-neutral-500 mt-0.5">
+                                                        <span>
+                                                            Bruto {fmt(ev.gross_revenue)} − Taxas {fmt(ev.total_fees)}
+                                                        </span>
+                                                        <span className="font-bold text-emerald-700">
+                                                            Líquido: {fmt(ev.net_revenue)}
+                                                        </span>
+                                                    </div>
+                                                    <div className="w-full bg-neutral-100 rounded-full h-1.5 mt-1.5 overflow-hidden">
+                                                        <div className="bg-primary h-full rounded-full" style={{ width: `${pct}%` }} />
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        ) : (
+                            <div className="p-6 bg-neutral-50 rounded-xl border border-dashed border-neutral-200 text-center">
+                                <p className="text-sm font-semibold text-neutral-700">
+                                    Acompanhe qual evento mais gera visitas e vendas!
+                                </p>
+                                <p className="text-xs text-neutral-500 mt-1">
+                                    Compartilhe o link dos seus eventos no WhatsApp e Instagram — os acessos de clientes aparecerão aqui automaticamente.
+                                </p>
+                            </div>
+                        )}
+                    </div>
+                );
+            })()}
         </div>
     );
 };

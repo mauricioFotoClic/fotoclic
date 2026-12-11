@@ -375,3 +375,25 @@ export interface DailyEventViewPoint {
   total_views: number;
   unique_visitors: number;
 }
+
+export interface PhotographerEventAnalyticsItem {
+  event_id: string;
+  event_name: string;
+  event_date: string;
+  location?: string | null;
+  created_at: string;
+  is_photos_private: boolean;
+  is_team_event: boolean;
+  category_name: string;
+  total_views: number;
+  unique_visitors: number;
+  last_view_at?: string | null;
+  top_source: string;
+  sources_breakdown: Record<string, number>;
+  photos_count: number;
+  sales_count: number;
+  gross_revenue: number;
+  total_fees: number;
+  net_revenue: number;
+  conversion_rate: number;
+}

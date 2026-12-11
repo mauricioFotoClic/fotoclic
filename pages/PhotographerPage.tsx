@@ -14,9 +14,10 @@ import PhotographerAbandonedCarts from '../components/photographer/PhotographerA
 import PhotographerDiscounts from '../components/photographer/PhotographerDiscounts';
 import CommunicationSettings from '../components/photographer/CommunicationSettings';
 import PhotographerBusinessCard from '../components/photographer/PhotographerBusinessCard';
+import PhotographerEventsAnalytics from '../components/photographer/PhotographerEventsAnalytics';
 import SportsPolicyModal from '../components/photographer/SportsPolicyModal';
 
-type PhotographerView = 'dashboard' | 'photos' | 'sales' | 'payouts' | 'profile' | 'portfolio-preview' | 'coupons' | 'abandoned-carts' | 'discounts' | 'communications' | 'business-card';
+type PhotographerView = 'dashboard' | 'events-analytics' | 'photos' | 'sales' | 'payouts' | 'profile' | 'portfolio-preview' | 'coupons' | 'abandoned-carts' | 'discounts' | 'communications' | 'business-card';
 
 const KeepAliveView = React.memo(
     ({ active, children, index = 0 }: { active: boolean; children: React.ReactNode; index?: number }) => {
@@ -213,6 +214,9 @@ const PhotographerPage: React.FC<PhotographerPageProps> = ({ user: initialUser, 
             <>
                 <KeepAliveView active={view === 'dashboard'} index={0}>
                     <PhotographerDashboard user={currentUser} setView={handleSetView} showToast={showToast} />
+                </KeepAliveView>
+                <KeepAliveView active={view === 'events-analytics'} index={11}>
+                    <PhotographerEventsAnalytics user={currentUser} showToast={showToast} />
                 </KeepAliveView>
                 <KeepAliveView active={view === 'photos'} index={1}>
                     <PhotographerPhotos user={currentUser} onDataChange={handleDataChange} isActive={view === 'photos'} />

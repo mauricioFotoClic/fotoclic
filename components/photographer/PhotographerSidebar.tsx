@@ -6,7 +6,7 @@ import { useLanguage } from '../../contexts/LanguageContext';
 import LanguageSelector from '../LanguageSelector';
 import Logo from '../Logo';
 
-type PhotographerView = 'dashboard' | 'photos' | 'sales' | 'payouts' | 'profile' | 'portfolio-preview' | 'coupons' | 'abandoned-carts' | 'discounts' | 'communications' | 'business-card';
+type PhotographerView = 'dashboard' | 'events-analytics' | 'photos' | 'sales' | 'payouts' | 'profile' | 'portfolio-preview' | 'coupons' | 'abandoned-carts' | 'discounts' | 'communications' | 'business-card';
 
 interface PhotographerSidebarProps {
     user: User;
@@ -135,6 +135,7 @@ const PhotographerSidebar: React.FC<PhotographerSidebarProps> = ({ user, activeV
                     <nav className="px-2 pb-4">
                         <SectionLabel label="Principal" />
                         <NavLink label={t('photographer.sidebar_dashboard')} isActive={activeView === 'dashboard'} onClick={() => { setView('dashboard'); onClose(); }} icon={<HomeIcon />} />
+                        <NavLink label="Desempenho" isActive={activeView === 'events-analytics'} onClick={() => { setView('events-analytics'); onClose(); }} icon={<ChartIcon />} />
                         <NavLink label={t('photographer.sidebar_discounts')} isActive={activeView === 'discounts'} onClick={() => { setView('discounts'); onClose(); }} icon={<PercentIcon />} />
                         <NavLink label={t('photographer.my_events')} isActive={activeView === 'photos'} onClick={() => { setView('photos'); onClose(); }} icon={<ImageIcon />} />
                         <NavLink label="Ver Meu Portfólio" isActive={activeView === 'portfolio-preview'} onClick={() => { setView('portfolio-preview'); onClose(); }} icon={<EyeIcon />} />
