@@ -47,18 +47,18 @@ const EventPhotoGrid: React.FC<EventPhotoGridProps> = React.memo(({
 
 // Helper to safely format event dates in local timezone without UTC shift or Invalid Date bugs
 const formatEventDate = (dateStr: string | null | undefined, options?: Intl.DateTimeFormatOptions): string => {
-    if (!dateStr) return '';
-    try {
-        const cleanDate = dateStr.substring(0, 10).replace(/-/g, '/');
-        const d = new Date(cleanDate);
-        if (isNaN(d.getTime())) {
-            const d2 = new Date(dateStr);
-            return isNaN(d2.getTime()) ? '' : d2.toLocaleDateString('pt-BR', options);
-        }
-        return d.toLocaleDateString('pt-BR', options);
-    } catch (e) {
-        return '';
+  if (!dateStr) return '';
+  try {
+    const cleanDate = dateStr.substring(0, 10).replace(/-/g, '/');
+    const d = new Date(cleanDate);
+    if (isNaN(d.getTime())) {
+      const d2 = new Date(dateStr);
+      return isNaN(d2.getTime()) ? '' : d2.toLocaleDateString('pt-BR', options);
     }
+    return d.toLocaleDateString('pt-BR', options);
+  } catch (e) {
+    return '';
+  }
 };
 
 interface EventPageProps {
@@ -199,7 +199,7 @@ const EventPage: React.FC<EventPageProps> = ({ eventId, onNavigate, onAddToCart,
       url: `https://wa.me/?text=${encodeURIComponent(eventUrl)}`,
       icon: (
         <svg viewBox="0 0 24 24" fill="currentColor" className="w-6 h-6">
-          <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/>
+          <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
         </svg>
       ),
     },
@@ -209,7 +209,7 @@ const EventPage: React.FC<EventPageProps> = ({ eventId, onNavigate, onAddToCart,
       url: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(eventUrl)}`,
       icon: (
         <svg viewBox="0 0 24 24" fill="currentColor" className="w-6 h-6">
-          <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/>
+          <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
         </svg>
       ),
     },
@@ -219,7 +219,7 @@ const EventPage: React.FC<EventPageProps> = ({ eventId, onNavigate, onAddToCart,
       url: `https://twitter.com/intent/tweet?url=${encodeURIComponent(eventUrl)}&text=${encodeURIComponent(event?.name || '')}`,
       icon: (
         <svg viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5">
-          <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.744l7.737-8.835L1.254 2.25H8.08l4.258 5.63 5.906-5.63zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>
+          <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.744l7.737-8.835L1.254 2.25H8.08l4.258 5.63 5.906-5.63zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
         </svg>
       ),
     },
@@ -229,7 +229,7 @@ const EventPage: React.FC<EventPageProps> = ({ eventId, onNavigate, onAddToCart,
       url: `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(eventUrl)}`,
       icon: (
         <svg viewBox="0 0 24 24" fill="currentColor" className="w-6 h-6">
-          <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 01-2.063-2.065 2.064 2.064 0 112.063 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/>
+          <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 01-2.063-2.065 2.064 2.064 0 112.063 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z" />
         </svg>
       ),
     },
@@ -239,7 +239,7 @@ const EventPage: React.FC<EventPageProps> = ({ eventId, onNavigate, onAddToCart,
       url: `https://www.threads.net/intent/post?text=${encodeURIComponent(`${event?.name || ''} ${eventUrl}`)}`,
       icon: (
         <svg viewBox="0 0 192 192" fill="currentColor" className="w-6 h-6">
-          <path d="M141.537 88.988a66.667 66.667 0 0 0-2.518-1.143c-1.482-27.307-16.403-42.94-41.457-43.1h-.34c-14.986 0-27.449 6.396-35.12 18.036l13.779 9.452c5.73-8.695 14.724-10.548 21.348-10.548h.229c8.249.053 14.474 2.452 18.503 7.129 2.932 3.405 4.893 8.111 5.864 14.05-7.314-1.243-15.224-1.626-23.68-1.14-23.82 1.371-39.134 15.264-38.105 34.568.522 9.792 5.4 18.216 13.735 23.719 7.047 4.652 16.124 6.927 25.557 6.412 12.458-.683 22.231-5.436 29.049-14.127 5.178-6.6 8.452-15.153 9.899-25.93 5.937 3.583 10.337 8.298 12.767 13.966 4.132 9.635 4.373 25.468-8.546 38.376-11.319 11.308-24.925 16.2-45.488 16.351-22.809-.169-40.06-7.484-51.275-21.741C35.236 139.966 29.808 120.682 29.605 96c.203-24.682 5.63-43.966 16.133-57.317C56.954 24.436 74.206 17.12 97.015 16.951c22.975.17 40.526 7.52 52.171 21.847 5.71 7.026 9.98 15.934 12.737 26.488l16.221-4.333c-3.333-12.373-8.596-23.084-15.803-31.958C147.947 10.751 127.157 1.252 97.054 1.007h-.059c-30.043.243-50.575 9.801-65.13 29.04C19.525 44.527 13.021 65.3 12.795 96l.003.04-.003.04c.226 30.699 6.73 51.472 19.07 65.952 14.555 19.24 35.088 28.797 65.13 29.04h.056c26.776-.21 45.788-7.18 61.305-22.687 20.315-20.3 19.701-45.13 13.023-60.55-4.741-11.056-14.315-19.857-29.844-25.848z"/>
+          <path d="M141.537 88.988a66.667 66.667 0 0 0-2.518-1.143c-1.482-27.307-16.403-42.94-41.457-43.1h-.34c-14.986 0-27.449 6.396-35.12 18.036l13.779 9.452c5.73-8.695 14.724-10.548 21.348-10.548h.229c8.249.053 14.474 2.452 18.503 7.129 2.932 3.405 4.893 8.111 5.864 14.05-7.314-1.243-15.224-1.626-23.68-1.14-23.82 1.371-39.134 15.264-38.105 34.568.522 9.792 5.4 18.216 13.735 23.719 7.047 4.652 16.124 6.927 25.557 6.412 12.458-.683 22.231-5.436 29.049-14.127 5.178-6.6 8.452-15.153 9.899-25.93 5.937 3.583 10.337 8.298 12.767 13.966 4.132 9.635 4.373 25.468-8.546 38.376-11.319 11.308-24.925 16.2-45.488 16.351-22.809-.169-40.06-7.484-51.275-21.741C35.236 139.966 29.808 120.682 29.605 96c.203-24.682 5.63-43.966 16.133-57.317C56.954 24.436 74.206 17.12 97.015 16.951c22.975.17 40.526 7.52 52.171 21.847 5.71 7.026 9.98 15.934 12.737 26.488l16.221-4.333c-3.333-12.373-8.596-23.084-15.803-31.958C147.947 10.751 127.157 1.252 97.054 1.007h-.059c-30.043.243-50.575 9.801-65.13 29.04C19.525 44.527 13.021 65.3 12.795 96l.003.04-.003.04c.226 30.699 6.73 51.472 19.07 65.952 14.555 19.24 35.088 28.797 65.13 29.04h.056c26.776-.21 45.788-7.18 61.305-22.687 20.315-20.3 19.701-45.13 13.023-60.55-4.741-11.056-14.315-19.857-29.844-25.848z" />
         </svg>
       ),
     },
@@ -249,11 +249,18 @@ const EventPage: React.FC<EventPageProps> = ({ eventId, onNavigate, onAddToCart,
       url: `https://www.facebook.com/dialog/send?link=${encodeURIComponent(eventUrl)}&app_id=291494419107518&redirect_uri=${encodeURIComponent(eventUrl)}`,
       icon: (
         <svg viewBox="0 0 24 24" fill="currentColor" className="w-6 h-6">
-          <path d="M12 0C5.373 0 0 4.975 0 11.111c0 3.497 1.745 6.616 4.472 8.652V24l4.086-2.242c1.09.301 2.246.464 3.442.464 6.627 0 12-4.975 12-11.111S18.627 0 12 0zm1.193 14.963l-3.056-3.259-5.963 3.259L10.953 8l3.13 3.259L19.948 8l-6.755 6.963z"/>
+          <path d="M12 0C5.373 0 0 4.975 0 11.111c0 3.497 1.745 6.616 4.472 8.652V24l4.086-2.242c1.09.301 2.246.464 3.442.464 6.627 0 12-4.975 12-11.111S18.627 0 12 0zm1.193 14.963l-3.056-3.259-5.963 3.259L10.953 8l3.13 3.259L19.948 8l-6.755 6.963z" />
         </svg>
       ),
     },
   ];
+
+  // Registro assíncrono e leve de audiência do evento (ignora admin e dono no servidor)
+  useEffect(() => {
+    if (!eventId) return;
+    if (currentUser?.role === 'admin') return;
+    void api.trackEventView(eventId);
+  }, [eventId, currentUser?.role]);
 
   useEffect(() => {
     let isMounted = true;
@@ -381,7 +388,7 @@ const EventPage: React.FC<EventPageProps> = ({ eventId, onNavigate, onAddToCart,
                 className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-neutral-100 text-neutral-500 hover:text-neutral-800 transition-colors"
               >
                 <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
-                  <circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/>
+                  <circle cx="12" cy="5" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="12" cy="19" r="1.5" />
                 </svg>
               </button>
               {showMenu && (
@@ -624,16 +631,15 @@ const EventPage: React.FC<EventPageProps> = ({ eventId, onNavigate, onAddToCart,
                         <h3 className="text-base font-bold text-neutral-800">Pastas deste Evento</h3>
                         <p className="text-xs text-neutral-500">Selecione uma pasta para filtrar as fotos abaixo</p>
                       </div>
-                      
+
                       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
                         {/* Todas as fotos */}
                         <button
                           onClick={() => setSelectedFolder('all')}
-                          className={`flex items-center justify-between p-3.5 px-4 rounded-xl text-sm font-bold transition-all duration-200 border shadow-sm ${
-                            selectedFolder === 'all'
-                              ? 'bg-primary/5 border-primary text-primary shadow-primary/5'
-                              : 'bg-white border-neutral-200 text-neutral-700 hover:bg-neutral-50 hover:border-neutral-300'
-                          }`}
+                          className={`flex items-center justify-between p-3.5 px-4 rounded-xl text-sm font-bold transition-all duration-200 border shadow-sm ${selectedFolder === 'all'
+                            ? 'bg-primary/5 border-primary text-primary shadow-primary/5'
+                            : 'bg-white border-neutral-200 text-neutral-700 hover:bg-neutral-50 hover:border-neutral-300'
+                            }`}
                         >
                           <div className="flex items-center gap-3">
                             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={selectedFolder === 'all' ? 'text-primary' : 'text-neutral-400'}>
@@ -641,9 +647,8 @@ const EventPage: React.FC<EventPageProps> = ({ eventId, onNavigate, onAddToCart,
                             </svg>
                             <span className="uppercase tracking-wide">TODAS AS FOTOS</span>
                           </div>
-                          <span className={`text-[11px] font-extrabold px-2 py-0.5 rounded-full ${
-                            selectedFolder === 'all' ? 'bg-primary/10 text-primary' : 'bg-neutral-100 text-neutral-500'
-                          }`}>
+                          <span className={`text-[11px] font-extrabold px-2 py-0.5 rounded-full ${selectedFolder === 'all' ? 'bg-primary/10 text-primary' : 'bg-neutral-100 text-neutral-500'
+                            }`}>
                             {photos.length}
                           </span>
                         </button>
@@ -656,11 +661,10 @@ const EventPage: React.FC<EventPageProps> = ({ eventId, onNavigate, onAddToCart,
                             <button
                               key={folder}
                               onClick={() => setSelectedFolder(folder)}
-                              className={`flex items-center justify-between p-3.5 px-4 rounded-xl text-sm font-bold transition-all duration-200 border shadow-sm ${
-                                isSelected
-                                  ? 'bg-primary/5 border-primary text-primary shadow-primary/5'
-                                  : 'bg-white border-neutral-200 text-neutral-700 hover:bg-neutral-50 hover:border-neutral-300'
-                              }`}
+                              className={`flex items-center justify-between p-3.5 px-4 rounded-xl text-sm font-bold transition-all duration-200 border shadow-sm ${isSelected
+                                ? 'bg-primary/5 border-primary text-primary shadow-primary/5'
+                                : 'bg-white border-neutral-200 text-neutral-700 hover:bg-neutral-50 hover:border-neutral-300'
+                                }`}
                             >
                               <div className="flex items-center gap-3 min-w-0">
                                 <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={isSelected ? 'text-primary' : 'text-neutral-400'}>
@@ -668,9 +672,8 @@ const EventPage: React.FC<EventPageProps> = ({ eventId, onNavigate, onAddToCart,
                                 </svg>
                                 <span className="uppercase tracking-wide truncate" title={folder}>{folder}</span>
                               </div>
-                              <span className={`text-[11px] font-extrabold px-2 py-0.5 rounded-full shrink-0 ${
-                                isSelected ? 'bg-primary/10 text-primary' : 'bg-neutral-100 text-neutral-500'
-                              }`}>
+                              <span className={`text-[11px] font-extrabold px-2 py-0.5 rounded-full shrink-0 ${isSelected ? 'bg-primary/10 text-primary' : 'bg-neutral-100 text-neutral-500'
+                                }`}>
                                 {count}
                               </span>
                             </button>
@@ -863,12 +866,12 @@ const EventPage: React.FC<EventPageProps> = ({ eventId, onNavigate, onAddToCart,
           eventName={event.name}
         />
       )}
-      
+
       {!loadingEvent && event && (
-        <FloatingShareButton 
-            title={event.name}
-            text={`Confira as fotos do evento ${event.name} no FotoClic`}
-            url={window.location.href}
+        <FloatingShareButton
+          title={event.name}
+          text={`Confira as fotos do evento ${event.name} no FotoClic`}
+          url={window.location.href}
         />
       )}
 

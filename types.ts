@@ -344,3 +344,34 @@ export type Page = PageRoute & {
   toastMessage?: string;
   toastType?: 'success' | 'error' | 'info';
 };
+
+export interface EventAnalyticsItem {
+  event_id: string;
+  event_name: string;
+  event_date: string;
+  location?: string | null;
+  created_at: string;
+  is_photos_private: boolean;
+  producer_id?: string | null;
+  photographer_id?: string | null;
+  photographer_name: string;
+  photographer_email: string;
+  photographer_avatar_url?: string | null;
+  photographer_slug?: string | null;
+  category_name: string;
+  total_views: number;
+  unique_visitors: number;
+  last_view_at?: string | null;
+  top_source: string;
+  sources_breakdown: Record<string, number>;
+  photos_count: number;
+  sales_count: number;
+  revenue: number;
+  conversion_rate: number;
+}
+
+export interface DailyEventViewPoint {
+  view_date: string;
+  total_views: number;
+  unique_visitors: number;
+}

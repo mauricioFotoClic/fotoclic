@@ -24,6 +24,8 @@ import {
   RegisterResponse,
   ProducerWithStats,
   EventCollaborator,
+  EventAnalyticsItem,
+  DailyEventViewPoint,
 } from "../types";
 import { supabase } from "./supabaseClient";
 import bcrypt from "bcryptjs";
@@ -4270,6 +4272,84 @@ export const api = {
     // Clear cached photographer events so the updated invite status shows immediately
     inMemoryCache.photographerEventsCache = {};
     return true;
+  },
+
+  // --- EVENT AUDIENCE & ANALYTICS ---
+  trackEventView: async (eventId: string): Promise<void> => {
+    if (!eventId || typeof window === "undefined") return;
+    try {
+      const storageKey = "fotoclic_vid_v1";
+      let visitorId = localStorage.getItem(storageKey);
+      if (!visitorId) {
+        visitorId =
+          typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+            ? crypto.randomUUID()
+            : `v_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
+        localStorage.setItem(storageKey, visitorId);
+      }
+
+      const params = new URLSearchParams(window.location.search);
+      const utmSource = (params.get("utm_source") || "").toLowerCase();
+      const referrer = document.referrer || "";
+      const refLower = referrer.toLowerCase();
+      const uaLower = (navigator.userAgent || "").toLowerCase();
+
+      let source = "direct";
+      if (utmSource.includes("whatsapp") || refLower.includes("whatsapp") || refLower.includes("wa.me") || uaLower.includes("whatsapp")) {
+        source = "whatsapp";
+      } else if (utmSource.includes("insta") || refLower.includes("instagram.com") || uaLower.includes("instagram")) {
+        source = "instagram";
+      } else if (utmSource.includes("facebook") || utmSource === "fb" || params.has("fbclid") || refLower.includes("facebook.com") || refLower.includes("fb.com") || uaLower.includes("fban") || uaLower.includes("fbav")) {
+        source = "facebook";
+      } else if (utmSource.includes("google") || params.has("gclid") || refLower.includes("google.")) {
+        source = "google";
+      } else if (utmSource.includes("tiktok") || refLower.includes("tiktok.com")) {
+        source = "tiktok";
+      } else if (utmSource.includes("twitter") || utmSource === "x" || refLower.includes("t.co") || refLower.includes("x.com") || refLower.includes("twitter.com")) {
+        source = "twitter";
+      } else if (referrer && !refLower.includes(window.location.hostname.toLowerCase())) {
+        source = "other";
+      }
+
+      await supabase.rpc("track_event_view", {
+        p_event_id: eventId,
+        p_visitor_id: visitorId,
+        p_source: source,
+        p_referrer: referrer || null,
+      });
+    } catch {
+      // Never block or show errors to visitors if tracking fails
+    }
+  },
+
+  getAdminEventsAnalytics: async (days?: number | null): Promise<EventAnalyticsItem[]> => {
+    const { data, error } = await supabase.rpc("get_admin_events_analytics", {
+      p_days: days && days > 0 ? days : null,
+    });
+    if (error) throw error;
+    return (data || []).map((row: any) => ({
+      ...row,
+      photographer_name: formatNameAsTitleCase(row.photographer_name || "Fotógrafo"),
+      total_views: Number(row.total_views || 0),
+      unique_visitors: Number(row.unique_visitors || 0),
+      photos_count: Number(row.photos_count || 0),
+      sales_count: Number(row.sales_count || 0),
+      revenue: Number(row.revenue || 0),
+      conversion_rate: Number(row.conversion_rate || 0),
+      sources_breakdown: row.sources_breakdown && typeof row.sources_breakdown === "object" ? row.sources_breakdown : {},
+    }));
+  },
+
+  getAdminEventsDailyViews: async (days: number = 14): Promise<DailyEventViewPoint[]> => {
+    const { data, error } = await supabase.rpc("get_admin_events_daily_views", {
+      p_days: days,
+    });
+    if (error) throw error;
+    return (data || []).map((row: any) => ({
+      view_date: row.view_date,
+      total_views: Number(row.total_views || 0),
+      unique_visitors: Number(row.unique_visitors || 0),
+    }));
   }
 };
 

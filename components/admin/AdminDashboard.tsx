@@ -5,7 +5,7 @@ import { faceRecognitionService } from '../../services/faceRecognition';
 import Spinner from '../Spinner';
 import Modal from '../Modal';
 import Toast from '../Toast';
-import { Photo, User, Category, Sale, PhotographerWithStats } from '../../types';
+import { Photo, User, Category, Sale, PhotographerWithStats, EventAnalyticsItem } from '../../types';
 
 interface StatCardProps {
     title: string;
@@ -39,6 +39,7 @@ const LayersIcon = () => <svg xmlns="http://www.w3.org/2000/svg" width="24" heig
 const AdminDashboard: React.FC<AdminDashboardProps> = ({ setView }) => {
     const [stats, setStats] = useState<any>(null);
     const [sales, setSales] = useState<Sale[]>([]);
+    const [eventAnalytics, setEventAnalytics] = useState<EventAnalyticsItem[]>([]);
     const [timeRange, setTimeRange] = useState(7);
     const [loading, setLoading] = useState(true);
 
@@ -50,12 +51,14 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ setView }) => {
     const fetchData = useCallback(async () => {
         try {
             setLoading(true);
-            const [statsData, salesData] = await Promise.all([
+            const [statsData, salesData, eventsAnalyticsData] = await Promise.all([
                 api.getAdminStats(),
-                api.getSales()
+                api.getSales(),
+                api.getAdminEventsAnalytics(30).catch(() => [] as EventAnalyticsItem[])
             ]);
             setStats(statsData);
             setSales(salesData);
+            setEventAnalytics(eventsAnalyticsData);
         } catch (error) {
             console.error("Failed to fetch dashboard data", error);
         } finally {
@@ -303,6 +306,115 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ setView }) => {
                     </div>
                 </div>
             </div>
+
+            {/* Resumo Executivo: Audiência dos Eventos (Top 5 - 30 dias) */}
+            {(() => {
+                const topEvents = eventAnalytics.slice(0, 5);
+                const championEvent = topEvents[0] || null;
+                const totalViews30d = eventAnalytics.reduce((acc, e) => acc + e.total_views, 0);
+                const maxViews = Math.max(1, ...topEvents.map(e => e.total_views));
+
+                return (
+                    <div className="mt-8 bg-white p-6 rounded-lg shadow-md border-t-4 border-primary">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+                            <div>
+                                <h2 className="text-xl font-display font-bold text-primary-dark flex items-center gap-2">
+                                    <span>🏆</span> Eventos Mais Visitados (Últimos 30 dias)
+                                </h2>
+                                <p className="text-xs text-neutral-500 mt-0.5">
+                                    {totalViews30d.toLocaleString('pt-BR')} visita(s) pública(s) em {eventAnalytics.length} eventos cadastrados
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setView('events-analytics')}
+                                className="px-4 py-2 text-xs font-bold text-white bg-primary hover:bg-primary-dark rounded-full transition-colors shadow-sm cursor-pointer self-start sm:self-auto"
+                            >
+                                Ver relatório completo de todos os eventos ➔
+                            </button>
+                        </div>
+
+                        {championEvent && championEvent.total_views > 0 ? (
+                            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                                {/* Destaque #1 */}
+                                <div className="bg-gradient-to-br from-neutral-900 to-neutral-800 text-white p-5 rounded-xl flex flex-col justify-between">
+                                    <div>
+                                        <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-400/30 mb-3">
+                                            #1 Campeão de Audiência
+                                        </span>
+                                        <h3 className="text-lg font-display font-bold leading-snug line-clamp-2" title={championEvent.event_name}>
+                                            {championEvent.event_name}
+                                        </h3>
+                                        <p className="text-xs text-neutral-300 mt-1.5">
+                                            Fotógrafo: <strong className="text-white">{championEvent.photographer_name}</strong>
+                                        </p>
+                                    </div>
+                                    <div className="grid grid-cols-3 gap-2 mt-5 pt-4 border-t border-white/10 text-center">
+                                        <div>
+                                            <div className="text-lg font-bold text-emerald-400">{championEvent.total_views}</div>
+                                            <div className="text-[10px] text-neutral-400 uppercase">Visitas</div>
+                                        </div>
+                                        <div>
+                                            <div className="text-lg font-bold text-white">{championEvent.unique_visitors}</div>
+                                            <div className="text-[10px] text-neutral-400 uppercase">Únicos</div>
+                                        </div>
+                                        <div>
+                                            <div className="text-lg font-bold text-amber-300">{championEvent.sales_count}</div>
+                                            <div className="text-[10px] text-neutral-400 uppercase">Vendas</div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Lista Top 5 */}
+                                <div className="lg:col-span-2 divide-y divide-neutral-100">
+                                    {topEvents.map((ev, index) => {
+                                        const pct = ev.total_views > 0 ? Math.max(6, Math.round((ev.total_views / maxViews) * 100)) : 0;
+                                        return (
+                                            <div key={ev.event_id} className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-4">
+                                                <div className="flex items-center gap-3 min-w-0 flex-1">
+                                                    <span className={`w-6 h-6 rounded-full text-xs font-extrabold flex items-center justify-center shrink-0 ${
+                                                        index === 0 ? 'bg-amber-100 text-amber-800' : 'bg-neutral-100 text-neutral-600'
+                                                    }`}>
+                                                        {index + 1}
+                                                    </span>
+                                                    <div className="min-w-0 flex-1">
+                                                        <div className="flex items-center justify-between gap-2">
+                                                            <p className="font-semibold text-sm text-neutral-800 truncate" title={ev.event_name}>
+                                                                {ev.event_name}
+                                                            </p>
+                                                            <span className="text-xs font-bold text-neutral-900 shrink-0">
+                                                                {ev.total_views.toLocaleString('pt-BR')} visitas
+                                                            </span>
+                                                        </div>
+                                                        <div className="flex items-center justify-between gap-2 text-[11px] text-neutral-500 mt-0.5">
+                                                            <span className="truncate">📸 {ev.photographer_name}</span>
+                                                            <span className="shrink-0 text-emerald-700 font-semibold">
+                                                                {ev.sales_count} venda(s) • {ev.revenue.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                                                            </span>
+                                                        </div>
+                                                        <div className="w-full bg-neutral-100 rounded-full h-1.5 mt-1.5 overflow-hidden">
+                                                            <div className="bg-primary h-full rounded-full" style={{ width: `${pct}%` }} />
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        ) : (
+                            <div className="p-6 bg-neutral-50 rounded-xl border border-dashed border-neutral-200 text-center">
+                                <p className="text-sm font-semibold text-neutral-700">
+                                    Rastreamento de audiência ativado!
+                                </p>
+                                <p className="text-xs text-neutral-500 mt-1">
+                                    Assim que os primeiros clientes visitarem as páginas dos eventos, o campeão de visitas e o Top 5 aparecerão aqui automaticamente.
+                                </p>
+                            </div>
+                        )}
+                    </div>
+                );
+            })()}
 
             {/* Gerenciamento do Sistema */}
             <div className="mt-8 bg-white p-6 rounded-lg shadow-md border-t-4 border-secondary">
