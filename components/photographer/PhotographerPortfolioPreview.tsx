@@ -132,6 +132,9 @@ const PhotographerPortfolioPreview: React.FC<PhotographerPortfolioPreviewProps> 
         setSelectedEventPhotos([]);
         setSelectedFolder('all');
         setVisiblePhotosCount(24); // Resets photo grid limit when switching events
+        if (!editable && event?.id) {
+            void api.trackEventView(event.id);
+        }
         try {
             const eventPhotos = await api.getPhotosByEventId(event.id);
             setSelectedEventPhotos(eventPhotos.filter(p => p.photographer_id === user.id));
