@@ -409,8 +409,12 @@ const PhotoDetailPage: React.FC<PhotoDetailPageProps> = ({ photoId, onNavigate, 
                             </div>
 
                             <div className="mb-8">
-                                <h3 className="text-lg font-display font-bold text-primary-dark mb-2">Descrição</h3>
-                                <p className="text-neutral-600 leading-relaxed mb-4">{photo.description || "Sem descrição disponível para esta imagem."}</p>
+                                {photo.description && photo.description.trim().length > 0 && (
+                                    <div className="mb-4">
+                                        <h3 className="text-lg font-display font-bold text-primary-dark mb-2">Descrição</h3>
+                                        <p className="text-neutral-600 leading-relaxed">{photo.description}</p>
+                                    </div>
+                                )}
                                 
                                 <div className="pt-4 border-t border-neutral-200">
                                     <p className="text-sm font-medium text-neutral-500 mb-3">Compartilhar esta foto:</p>

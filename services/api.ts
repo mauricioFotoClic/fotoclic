@@ -96,12 +96,15 @@ const mapPhoto = (dbPhoto: any): Photo => {
     likedByUsers = dbPhoto.photo_likes.map((like: any) => like.user_id);
   }
 
+  const rawDescription = typeof dbPhoto.description === "string" ? dbPhoto.description : "";
+  const isInternalFilenameMarker = rawDescription.startsWith("ORIGINAL_FILENAME:");
+
   return {
     id: dbPhoto.id,
     photographer_id: dbPhoto.photographer_id,
     category_id: dbPhoto.category_id,
     title: dbPhoto.title,
-    description: dbPhoto.description || "",
+    description: isInternalFilenameMarker ? "" : rawDescription,
     preview_url: dbPhoto.media_type === 'video' && dbPhoto.preview_url && dbPhoto.preview_url.includes('videodelivery.net') && !dbPhoto.preview_url.includes('?time=')
       ? `${dbPhoto.preview_url}?time=2s`
       : dbPhoto.preview_url,
@@ -130,7 +133,7 @@ const mapPhoto = (dbPhoto: any): Photo => {
     video_duration: dbPhoto.video_duration,
     file_size_bytes: dbPhoto.file_size_bytes,
     sub_group: dbPhoto.sub_group,
-    original_filename: dbPhoto.original_filename || (dbPhoto.description?.startsWith("ORIGINAL_FILENAME:") ? dbPhoto.description.replace("ORIGINAL_FILENAME:", "") : undefined),
+    original_filename: dbPhoto.original_filename || (isInternalFilenameMarker ? rawDescription.replace("ORIGINAL_FILENAME:", "") : undefined),
   };
 };
 
