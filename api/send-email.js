@@ -1,5 +1,6 @@
 
 import { createClient } from '@supabase/supabase-js';
+import { getSecret, reportRuntimeKeyFailure } from '../lib/secrets-manager.js';
 
 const ALLOWED_ORIGINS = [
     'https://www.fotoclic.com.br',
@@ -169,6 +170,9 @@ async function handlePasswordReset({ request, response, supabase, locawebToken }
 
         if (!result.ok) {
             console.error('[Password Reset] Locaweb SMTP error:', result.data);
+            if (result.status === 401 || result.status === 403) {
+                reportRuntimeKeyFailure('locaweb', `HTTP ${result.status} no reset de senha`, ['LOCAWEB_SMTP_TOKEN']).catch(() => {});
+            }
             return response.status(502).json({ error: 'Falha ao enviar o e-mail de recuperação. Tente novamente em instantes.' });
         }
 
@@ -201,7 +205,7 @@ export default async function handler(request, response) {
 
     const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
     const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    const LOCAWEB_SMTP_TOKEN = process.env.LOCAWEB_SMTP_TOKEN;
+    const LOCAWEB_SMTP_TOKEN = await getSecret('LOCAWEB_SMTP_TOKEN');
 
     if (!supabaseUrl || !supabaseKey || !LOCAWEB_SMTP_TOKEN) {
         console.error('[Send Email] Missing server configuration:', {
@@ -250,6 +254,9 @@ export default async function handler(request, response) {
 
         if (!result.ok) {
             console.error('Locaweb SMTP API error:', result.data);
+            if (result.status === 401 || result.status === 403) {
+                reportRuntimeKeyFailure('locaweb', `HTTP ${result.status} no envio de e-mail`, ['LOCAWEB_SMTP_TOKEN']).catch(() => {});
+            }
             return response.status(result.status).json(result.data);
         }
 

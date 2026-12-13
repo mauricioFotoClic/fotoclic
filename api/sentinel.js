@@ -1,5 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { GoogleGenerativeAI } from '@google/generative-ai';
+import { VAULT_HEALTH_ACTIONS, handleVaultHealthAction } from '../lib/vault-api-handler.js';
+import { getSecret } from '../lib/secrets-manager.js';
 
 // Initialize Supabase Client with Service Role
 const getSupabase = () => {
@@ -168,6 +170,11 @@ export default async function handler(req, res) {
     const action = req.query.action || req.body?.action;
 
     try {
+        // 0. CENTRAL DE CHAVES (COFRE AES-256) & SAÚDE DOS SERVIÇOS
+        if (VAULT_HEALTH_ACTIONS.has(action)) {
+            return await handleVaultHealthAction(req, res, action);
+        }
+
         // 1. REPORT THREAT (Usado internamente e por middlewares)
         if (action === 'reportThreat') {
             const {

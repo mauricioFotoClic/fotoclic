@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { getSecret, getSecrets, reportRuntimeKeyFailure } from '../lib/secrets-manager.js';
 
 export const config = {
     api: { bodyParser: { sizeLimit: '15mb' } },
@@ -51,12 +52,18 @@ export default async function handler(req, res) {
             DetectTextCommand,
         } = await import('@aws-sdk/client-rekognition');
 
-        const COLLECTION_ID = process.env.AWS_REKOGNITION_COLLECTION_ID || 'fotoclic-faces';
+        const awsSecrets = await getSecrets([
+            'AWS_ACCESS_KEY_ID',
+            'AWS_SECRET_ACCESS_KEY',
+            'AWS_REGION',
+            'AWS_REKOGNITION_COLLECTION_ID',
+        ]);
+        const COLLECTION_ID = awsSecrets.AWS_REKOGNITION_COLLECTION_ID || 'fotoclic-faces';
         const rekognition = new RekognitionClient({
-            region: process.env.AWS_REGION || 'us-east-1',
+            region: awsSecrets.AWS_REGION || 'us-east-1',
             credentials: {
-                accessKeyId:     process.env.AWS_ACCESS_KEY_ID,
-                secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
+                accessKeyId:     awsSecrets.AWS_ACCESS_KEY_ID,
+                secretAccessKey: awsSecrets.AWS_SECRET_ACCESS_KEY,
             },
         });
 
@@ -458,11 +465,17 @@ async function handleCreateCollection(req, res, rekognition, COLLECTION_ID, Crea
 async function handleRekognitionStats(req, res) {
     try {
         const { RekognitionClient, DescribeCollectionCommand } = await import('@aws-sdk/client-rekognition');
-        const COLLECTION_ID = process.env.AWS_REKOGNITION_COLLECTION_ID || 'fotoclic-faces';
-        const region = process.env.AWS_REGION || 'us-east-1';
+        const awsSecrets = await getSecrets([
+            'AWS_ACCESS_KEY_ID',
+            'AWS_SECRET_ACCESS_KEY',
+            'AWS_REGION',
+            'AWS_REKOGNITION_COLLECTION_ID',
+        ]);
+        const COLLECTION_ID = awsSecrets.AWS_REKOGNITION_COLLECTION_ID || 'fotoclic-faces';
+        const region = awsSecrets.AWS_REGION || 'us-east-1';
         const credentials = {
-            accessKeyId:     process.env.AWS_ACCESS_KEY_ID,
-            secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
+            accessKeyId:     awsSecrets.AWS_ACCESS_KEY_ID,
+            secretAccessKey: awsSecrets.AWS_SECRET_ACCESS_KEY,
         };
 
         const rekognition = new RekognitionClient({ region, credentials });
@@ -480,6 +493,9 @@ async function handleRekognitionStats(req, res) {
             };
         } catch (e) {
             console.warn('DescribeCollection failed:', e.message);
+            if (/UnrecognizedClientException|InvalidSignatureException|AccessDeniedException|InvalidAccessKeyId/i.test(String(e?.name || e?.message))) {
+                reportRuntimeKeyFailure('aws_rekognition', e.message || 'Falha de credencial AWS Rekognition', ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY']).catch(() => {});
+            }
         }
 
         const [{ count: totalPhotos }, { count: indexedPhotos }, { count: totalEncodings }] = await Promise.all([
@@ -524,7 +540,7 @@ async function handleRekognitionStats(req, res) {
 }
 
 async function handleGenerateDescription(req, res) {
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey = (await getSecret('GEMINI_API_KEY')) || (await getSecret('GOOGLE_AI_KEY'));
     if (!apiKey) {
         return res.status(500).json({ error: 'Configuração GEMINI_API_KEY ausente.' });
     }

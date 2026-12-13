@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import appmax from '../lib/appmax-client.js';
 import { sendSaleNotifications } from '../lib/sale-notifications.js';
+import { getSecrets, reportRuntimeKeyFailure } from '../lib/secrets-manager.js';
 
 export default async function handler(req, res) {
     res.setHeader('Access-Control-Allow-Credentials', true);
@@ -42,16 +43,17 @@ export default async function handler(req, res) {
             }
             const { S3Client, PutObjectCommand } = await import('@aws-sdk/client-s3');
             const { getSignedUrl } = await import('@aws-sdk/s3-request-presigner');
-            const BUCKET_NAME = process.env.AWS_S3_BUCKET || 'fotoclic-media-storage';
-            const REGION = process.env.AWS_REGION || 'us-east-1';
+            const awsSecrets = await getSecrets(['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_S3_BUCKET', 'AWS_REGION']);
+            const BUCKET_NAME = awsSecrets.AWS_S3_BUCKET || 'fotoclic-media-storage';
+            const REGION = awsSecrets.AWS_REGION || 'us-east-1';
 
             const s3Client = new S3Client({
                 region: REGION,
                 requestChecksumCalculation: 'WHEN_REQUIRED',
                 responseChecksumValidation: 'WHEN_REQUIRED',
                 credentials: {
-                    accessKeyId: process.env.AWS_ACCESS_KEY_ID,
-                    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
+                    accessKeyId: awsSecrets.AWS_ACCESS_KEY_ID,
+                    secretAccessKey: awsSecrets.AWS_SECRET_ACCESS_KEY,
                 },
             });
 
@@ -219,11 +221,12 @@ export default async function handler(req, res) {
 
         // 5. Se for foto, tentar obter do AWS S3 ou Supabase Storage com fallback resiliente
         let downloadUrl = null;
-        const S3_BUCKET = process.env.AWS_S3_BUCKET || 'fotoclic-media-storage';
-        const REGION = process.env.AWS_REGION || 'us-east-1';
+        const awsDownloadSecrets = await getSecrets(['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_S3_BUCKET', 'AWS_REGION']);
+        const S3_BUCKET = awsDownloadSecrets.AWS_S3_BUCKET || 'fotoclic-media-storage';
+        const REGION = awsDownloadSecrets.AWS_REGION || 'us-east-1';
 
         // 5.1 Tentar AWS S3 (Bucket de Mídia principal)
-        if (process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY && photo.file_url) {
+        if (awsDownloadSecrets.AWS_ACCESS_KEY_ID && awsDownloadSecrets.AWS_SECRET_ACCESS_KEY && photo.file_url) {
             try {
                 const { S3Client, GetObjectCommand, HeadObjectCommand } = await import('@aws-sdk/client-s3');
                 const { getSignedUrl } = await import('@aws-sdk/s3-request-presigner');
@@ -231,8 +234,8 @@ export default async function handler(req, res) {
                 const s3Client = new S3Client({
                     region: REGION,
                     credentials: {
-                        accessKeyId: process.env.AWS_ACCESS_KEY_ID,
-                        secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
+                        accessKeyId: awsDownloadSecrets.AWS_ACCESS_KEY_ID,
+                        secretAccessKey: awsDownloadSecrets.AWS_SECRET_ACCESS_KEY,
                     },
                 });
 
@@ -259,6 +262,10 @@ export default async function handler(req, res) {
                 }
             } catch (s3DownloadErr) {
                 console.warn('[DownloadURL] Falha ao verificar no S3:', s3DownloadErr.message);
+                const status = s3DownloadErr?.$metadata?.httpStatusCode;
+                if (status === 401 || status === 403 || /InvalidAccessKeyId|SignatureDoesNotMatch/i.test(String(s3DownloadErr?.name || s3DownloadErr?.message))) {
+                    reportRuntimeKeyFailure('aws_s3', s3DownloadErr.message || 'Erro de autenticação S3', ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY']).catch(() => {});
+                }
             }
         }
 
@@ -283,7 +290,7 @@ export default async function handler(req, res) {
             console.warn(`[DownloadURL] Arquivo original ausente para photo=${photoId}. Acionando fallback de alta qualidade.`);
 
             // Tenta preview no S3
-            if (process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY && photo.file_url) {
+            if (awsDownloadSecrets.AWS_ACCESS_KEY_ID && awsDownloadSecrets.AWS_SECRET_ACCESS_KEY && photo.file_url) {
                 try {
                     const { S3Client, GetObjectCommand, HeadObjectCommand } = await import('@aws-sdk/client-s3');
                     const { getSignedUrl } = await import('@aws-sdk/s3-request-presigner');
@@ -291,8 +298,8 @@ export default async function handler(req, res) {
                     const s3Client = new S3Client({
                         region: REGION,
                         credentials: {
-                            accessKeyId: process.env.AWS_ACCESS_KEY_ID,
-                            secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
+                            accessKeyId: awsDownloadSecrets.AWS_ACCESS_KEY_ID,
+                            secretAccessKey: awsDownloadSecrets.AWS_SECRET_ACCESS_KEY,
                         },
                     });
 

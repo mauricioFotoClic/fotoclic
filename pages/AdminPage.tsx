@@ -17,10 +17,12 @@ import AdminAppmax from '../components/admin/AdminAppmax';
 import AdminRemarketing from '../components/admin/AdminRemarketing';
 import { AdminSentinelSecurity } from '../components/admin/AdminSentinelSecurity';
 import AdminEventsAnalytics from '../components/admin/AdminEventsAnalytics';
+import AdminVaultHealth from '../components/admin/AdminVaultHealth';
+import { supabase } from '../services/supabaseClient';
 import { Page, User } from '../types';
 import api from '../services/api';
 
-type AdminView = 'dashboard' | 'events-analytics' | 'photos' | 'photographers' | 'producers' | 'customers' | 'categories' | 'sales' | 'payouts' | 'settings' | 'storage-requests' | 'rekognition' | 'appmax' | 'remarketing' | 'security';
+type AdminView = 'dashboard' | 'events-analytics' | 'photos' | 'photographers' | 'producers' | 'customers' | 'categories' | 'sales' | 'payouts' | 'settings' | 'storage-requests' | 'rekognition' | 'appmax' | 'remarketing' | 'security' | 'vault-health';
 
 const KeepAliveView = React.memo(
     ({ active, children, index = 0 }: { active: boolean; children: React.ReactNode; index?: number }) => {
@@ -57,7 +59,7 @@ const AdminPage: React.FC<AdminPageProps> = ({ onNavigate, onImpersonate }) => {
 
     const [view, setView] = useState<AdminView>(getInitialView);
     const [navContext, setNavContext] = useState<any>(null);
-    const [notificationCounts, setNotificationCounts] = useState<{ payouts: number; reports: number }>({ payouts: 0, reports: 0 });
+    const [notificationCounts, setNotificationCounts] = useState<{ payouts: number; reports: number; vaultAlerts?: number }>({ payouts: 0, reports: 0, vaultAlerts: 0 });
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
     const [isTransitioning, setIsTransitioning] = useState(false);
     const [visitedViews, setVisitedViews] = useState<AdminView[]>([getInitialView()]);
@@ -123,6 +125,10 @@ const AdminPage: React.FC<AdminPageProps> = ({ onNavigate, onImpersonate }) => {
                 <KeepAliveView active={view === 'security'} index={13}>
                     <AdminSentinelSecurity />
                 </KeepAliveView>
+
+                <KeepAliveView active={view === 'vault-health'} index={15}>
+                    <AdminVaultHealth />
+                </KeepAliveView>
             </>
         );
     }
@@ -173,7 +179,27 @@ const AdminPage: React.FC<AdminPageProps> = ({ onNavigate, onImpersonate }) => {
                     api.getPendingPayoutsCount(),
                     api.getPendingReportsCount(),
                 ]);
-                setNotificationCounts({ payouts: payoutsCount, reports: reportsCount });
+
+                let vaultAlerts = 0;
+                try {
+                    const { data: sessionData } = await supabase.auth.getSession();
+                    const token = sessionData?.session?.access_token;
+                    if (token) {
+                        const res = await fetch('/api/sentinel?action=healthSummary', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                            body: JSON.stringify({ action: 'healthSummary' }),
+                        });
+                        if (res.ok) {
+                            const hData = await res.json();
+                            vaultAlerts = Math.max(hData.openIncidents || 0, hData.downServices || 0);
+                        }
+                    }
+                } catch {
+                    // silencioso para não impactar carregamento do painel
+                }
+
+                setNotificationCounts({ payouts: payoutsCount, reports: reportsCount, vaultAlerts });
             } catch (error) {
                 console.error("Failed to fetch notifications", error);
             }
@@ -204,7 +230,11 @@ const AdminPage: React.FC<AdminPageProps> = ({ onNavigate, onImpersonate }) => {
                     <AdminSidebar
                         activeView={view}
                         setView={handleSetView}
-                        notificationCounts={{ payouts: notificationCounts.payouts, photographers: notificationCounts.reports }}
+                        notificationCounts={{
+                            payouts: notificationCounts.payouts,
+                            photographers: notificationCounts.reports,
+                            vaultAlerts: notificationCounts.vaultAlerts,
+                        }}
                         isOpen={isSidebarOpen}
                         onClose={() => setIsSidebarOpen(false)}
                     />

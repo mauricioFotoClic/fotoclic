@@ -183,27 +183,33 @@ export default async function handler(req, res) {
   };
 
   const handleStatus = async (chatId) => {
-    const start = Date.now();
-    const { count: photosCount, error: dbErr } = await supabase.from('photos').select('id', { count: 'exact', head: true });
-    const latency = Date.now() - start;
+    try {
+      const { runAllHealthChecks, formatHealthReportForTelegram } = await import('../lib/health-checker.js');
+      const report = await runAllHealthChecks({
+        triggerType: 'telegram',
+        retryOnFailure: false,
+        notifyTelegram: false,
+      });
+      const msg = formatHealthReportForTelegram({
+        results: report.results,
+        expiringSoon: report.expiringSoon,
+        title: '🏥 *SAÚDE REAL DOS SERVIÇOS — FOTOCLIC*',
+      });
 
-    const dbStatus = dbErr ? '🔴 Instável' : `🟢 Operacional (${latency}ms)`;
-
-    const msg = `⚡ *Status dos Serviços FotoClic:*
-
-• 🗄️ *Banco de Dados (Supabase):* ${dbStatus}
-• 💳 *Gateway de Pagamentos (Appmax):* 🟢 Ativo (API v4)
-• 👁️ *Reconhecimento Facial (AWS):* 🟢 Operacional
-• 📧 *Servidor de E-mail (Locaweb):* 🟢 100% Entregando
-• 🚀 *Hospedagem & Edge (Vercel):* 🟢 Online
-• 📊 *Total de Fotos no Catálogo:* ${photosCount || 0} fotos`;
-
-    return await replyTelegram(chatId, msg, [
-      [
-        { text: '🔄 Testar Novamente', callback_data: 'cmd_status' },
-        { text: '🔙 Menu Principal', callback_data: 'cmd_menu' }
-      ]
-    ]);
+      return await replyTelegram(chatId, msg, [
+        [
+          { text: '🔄 Testar Novamente', callback_data: 'cmd_status' },
+          { text: '🔙 Menu Principal', callback_data: 'cmd_menu' }
+        ],
+        [
+          { text: '🔑 Abrir Chaves & Saúde no Admin', url: 'https://www.fotoclic.com.br/admin#vault-health' }
+        ]
+      ]);
+    } catch (err) {
+      return await replyTelegram(chatId, `⚠️ Erro ao executar verificação real de saúde: \`${err.message}\``, [
+        [{ text: '🔄 Tentar Novamente', callback_data: 'cmd_status' }]
+      ]);
+    }
   };
 
   try {
@@ -243,7 +249,7 @@ export default async function handler(req, res) {
         return res.status(200).json({ ok: true });
       }
 
-      if (text.startsWith('/status') || text.startsWith('/ping')) {
+      if (text.startsWith('/status') || text.startsWith('/saude') || text.startsWith('/saúde') || text.startsWith('/ping')) {
         await handleStatus(chatId);
         return res.status(200).json({ ok: true });
       }
@@ -299,8 +305,8 @@ export default async function handler(req, res) {
         return res.status(200).json({ ok: true });
       }
 
-      if (data === 'cmd_status') {
-        await answerCallback(cq.id, 'Testando conexões...');
+      if (data === 'cmd_status' || data === 'btn_status') {
+        await answerCallback(cq.id, 'Executando teste real dos 8 serviços...');
         await handleStatus(chatId);
         return res.status(200).json({ ok: true });
       }
