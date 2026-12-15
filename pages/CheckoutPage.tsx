@@ -556,6 +556,33 @@ const CheckoutPage: React.FC<CheckoutPageProps> = ({ cartItemIds, currentUser, o
                                                     </div>
                                                 )}
 
+                                                {/* Orientações claras de onde baixar as fotos após a confirmação */}
+                                                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-left space-y-2.5">
+                                                    <p className="text-xs font-extrabold text-slate-900 uppercase tracking-wide">
+                                                        📥 Como acessar suas fotos após o pagamento:
+                                                    </p>
+                                                    <ul className="space-y-2 text-xs text-slate-700 leading-relaxed">
+                                                        <li className="flex items-start gap-2">
+                                                            <span className="shrink-0 font-bold text-emerald-600">1.</span>
+                                                            <span>
+                                                                <strong>Aqui mesmo nesta tela:</strong> assim que o banco confirmar o PIX, o download em 4K (sem marca d'água) abre automaticamente em poucos segundos.
+                                                            </span>
+                                                        </li>
+                                                        <li className="flex items-start gap-2">
+                                                            <span className="shrink-0 font-bold text-emerald-600">2.</span>
+                                                            <span>
+                                                                <strong>Pelo seu e-mail{buyerEmail ? ` (${buyerEmail})` : ''}:</strong> mesmo que você feche esta aba, enviaremos um link direto para baixar suas fotos a qualquer momento sem precisar de senha.
+                                                            </span>
+                                                        </li>
+                                                        <li className="flex items-start gap-2">
+                                                            <span className="shrink-0 font-bold text-emerald-600">3.</span>
+                                                            <span>
+                                                                <strong>Pelo painel "Minhas Compras":</strong> se você já tem conta cadastrada, suas fotos ficam salvas lá automaticamente. Se for sua primeira compra, poderá criar uma senha opcional logo após o pagamento (ou baixar sempre pelo link do e-mail).
+                                                            </span>
+                                                        </li>
+                                                    </ul>
+                                                </div>
+
                                                 <button
                                                     type="button"
                                                     onClick={() => setPixData(null)}

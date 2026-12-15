@@ -17,6 +17,7 @@ interface OrderDeliveryPageProps {
 interface DeliveryPhoto {
     id: string;
     title: string;
+    clean_url?: string | null;
     preview_url: string;
     thumb_url?: string;
     resolution?: string;
@@ -221,10 +222,12 @@ const OrderDeliveryPage: React.FC<OrderDeliveryPageProps> = ({
                         <CheckCircle2 size={32} />
                     </div>
                     <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 mb-3 block mx-auto w-fit">
-                        <Sparkles size={13} /> Pagamento Confirmado ({order.paymentMethod})
+                        <Sparkles size={13} /> {order.paid ? `Pagamento Confirmado (${order.paymentMethod})` : `Pedido #${order.orderId} (${order.paymentMethod})`}
                     </div>
                     <h1 className="text-2xl sm:text-3xl font-display font-extrabold tracking-tight">
-                        Suas fotos em 4K estão prontas, {order.customerName.split(' ')[0]}!
+                        {order.paid
+                            ? `Suas fotos em 4K estão prontas, ${order.customerName.split(' ')[0]}!`
+                            : `Aguardando confirmação do pagamento, ${order.customerName.split(' ')[0]}`}
                     </h1>
                     <p className="text-sm text-slate-300 mt-2 max-w-xl mx-auto">
                         Pedido <strong>#{order.orderId}</strong> aprovado • Também enviamos este link direto sem senha para{' '}
@@ -284,7 +287,7 @@ const OrderDeliveryPage: React.FC<OrderDeliveryPageProps> = ({
                                     >
                                         <div className="aspect-[4/3] bg-neutral-200 overflow-hidden relative">
                                             <img
-                                                src={photo.preview_url || photo.thumb_url}
+                                                src={photo.clean_url || photo.preview_url || photo.thumb_url}
                                                 alt={photo.title}
                                                 className="w-full h-full object-cover"
                                             />

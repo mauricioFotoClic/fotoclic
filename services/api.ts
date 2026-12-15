@@ -4100,6 +4100,7 @@ export const api = {
     photos: Array<{
       id: string;
       title: string;
+      clean_url?: string | null;
       preview_url: string;
       thumb_url?: string;
       resolution?: string;

@@ -57,7 +57,22 @@ export default async function handler(req, res) {
                 return res.status(410).json({ error: 'Este link de download expirou. Acesse Minhas Compras com seu e-mail para baixar novamente.' });
             }
 
-            const isPaid = String(billing.status || '').toUpperCase() === 'PAID';
+            let isPaid = String(billing.status || '').toUpperCase() === 'PAID';
+            if (!isPaid && billing.billing_id) {
+                const { data: paidSale } = await adminClient
+                    .from('sales')
+                    .select('id')
+                    .eq('billing_id', String(billing.billing_id))
+                    .neq('status', 'refunded')
+                    .limit(1);
+                if (paidSale && paidSale.length > 0) {
+                    isPaid = true;
+                    await adminClient
+                        .from('abacate_pay_billings')
+                        .update({ status: 'PAID', updated_at: new Date().toISOString() })
+                        .eq('billing_id', String(billing.billing_id));
+                }
+            }
             const rawIds = Array.isArray(billing.items) && billing.items.length > 0
                 ? billing.items
                 : (billing.metadata?.photoIds || billing.metadata?.cartIds || []);
@@ -66,7 +81,7 @@ export default async function handler(req, res) {
             if (isPaid && rawIds.length > 0) {
                 const { data: dbPhotos } = await adminClient
                     .from('photos')
-                    .select('id, title, preview_url, thumb_url, resolution, price, media_type, video_uid, photographer_id')
+                    .select('id, title, file_url, preview_url, thumb_url, resolution, price, media_type, video_uid, photographer_id')
                     .in('id', rawIds);
 
                 const photogIds = [...new Set((dbPhotos || []).map((p) => p.photographer_id).filter(Boolean))];
@@ -76,16 +91,74 @@ export default async function handler(req, res) {
                     (phRows || []).forEach((u) => { photogMap[u.id] = u.name; });
                 }
 
-                photosList = (dbPhotos || []).map((p) => ({
-                    id: p.id,
-                    title: p.title,
-                    preview_url: p.preview_url,
-                    thumb_url: p.thumb_url,
-                    resolution: p.resolution,
-                    price: p.price,
-                    media_type: p.media_type,
-                    photographer_name: photogMap[p.photographer_id] || 'Fotógrafo FotoClic',
-                }));
+                // Gera URL assinada limpa (SEM marca d'água) para preview das fotos já pagas
+                const awsSecrets = await getSecrets(['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_S3_BUCKET', 'AWS_REGION']);
+                const s3Bucket = awsSecrets.AWS_S3_BUCKET || 'fotoclic-media-storage';
+                const s3Region = awsSecrets.AWS_REGION || 'us-east-1';
+                let s3Client = null;
+                let S3Commands = null;
+                if (awsSecrets.AWS_ACCESS_KEY_ID && awsSecrets.AWS_SECRET_ACCESS_KEY) {
+                    try {
+                        const s3Mod = await import('@aws-sdk/client-s3');
+                        const presigner = await import('@aws-sdk/s3-request-presigner');
+                        s3Client = new s3Mod.S3Client({
+                            region: s3Region,
+                            credentials: {
+                                accessKeyId: awsSecrets.AWS_ACCESS_KEY_ID,
+                                secretAccessKey: awsSecrets.AWS_SECRET_ACCESS_KEY,
+                            },
+                        });
+                        S3Commands = {
+                            HeadObjectCommand: s3Mod.HeadObjectCommand,
+                            GetObjectCommand: s3Mod.GetObjectCommand,
+                            getSignedUrl: presigner.getSignedUrl,
+                        };
+                    } catch { /* fallback to Supabase/preview */ }
+                }
+
+                const signCleanOriginal = async (photoRow) => {
+                    if (!photoRow?.file_url || photoRow.media_type === 'video') return null;
+
+                    if (s3Client && S3Commands) {
+                        const rawKey = photoRow.file_url.replace(/^https?:\/\/[^\/]+\//, '').replace(/^s3:\/\/[^\/]+\//, '');
+                        const candidates = rawKey.startsWith('originals/')
+                            ? [rawKey, rawKey.replace(/^originals\//, '')]
+                            : ['originals/' + rawKey, rawKey];
+                        for (const key of candidates) {
+                            try {
+                                await s3Client.send(new S3Commands.HeadObjectCommand({ Bucket: s3Bucket, Key: key }));
+                                const cmd = new S3Commands.GetObjectCommand({ Bucket: s3Bucket, Key: key });
+                                return await S3Commands.getSignedUrl(s3Client, cmd, { expiresIn: 3600 });
+                            } catch { /* try next candidate */ }
+                        }
+                    }
+
+                    try {
+                        const { data: signedData } = await adminClient.storage
+                            .from('photos-original')
+                            .createSignedUrl(photoRow.file_url, 3600);
+                        if (signedData?.signedUrl) return signedData.signedUrl;
+                    } catch { /* ignore */ }
+
+                    return null;
+                };
+
+                photosList = await Promise.all(
+                    (dbPhotos || []).map(async (p) => {
+                        const cleanUrl = await signCleanOriginal(p);
+                        return {
+                            id: p.id,
+                            title: p.title,
+                            clean_url: cleanUrl,
+                            preview_url: p.preview_url,
+                            thumb_url: p.thumb_url,
+                            resolution: p.resolution,
+                            price: p.price,
+                            media_type: p.media_type,
+                            photographer_name: photogMap[p.photographer_id] || 'Fotógrafo FotoClic',
+                        };
+                    })
+                );
             }
 
             return res.status(200).json({
@@ -188,7 +261,18 @@ export default async function handler(req, res) {
                 .eq('access_token', orderToken.trim())
                 .maybeSingle();
 
-            const isPaidToken = tokenBilling && String(tokenBilling.status || '').toUpperCase() === 'PAID';
+            let isPaidToken = Boolean(tokenBilling && String(tokenBilling.status || '').toUpperCase() === 'PAID');
+            if (!isPaidToken && tokenBilling?.billing_id) {
+                const { data: paidSale } = await adminClient
+                    .from('sales')
+                    .select('id')
+                    .eq('billing_id', String(tokenBilling.billing_id))
+                    .neq('status', 'refunded')
+                    .limit(1);
+                if (paidSale && paidSale.length > 0) {
+                    isPaidToken = true;
+                }
+            }
             const notExpired = !tokenBilling?.access_token_expires_at || new Date(tokenBilling.access_token_expires_at).getTime() >= Date.now();
             const allowedItems = Array.isArray(tokenBilling?.items) && tokenBilling.items.length > 0
                 ? tokenBilling.items

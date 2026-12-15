@@ -254,8 +254,7 @@ export default async function handler(req, res) {
       const orderAccessToken = billingRecord?.access_token || billingRecord?.metadata?.access_token || generateOrderAccessToken();
       const orderAccessExpiresAt = billingRecord?.access_token_expires_at || getTokenExpiryIso(90);
       try {
-        await supabase.from('abacate_pay_billings').upsert({
-          billing_id: orderId,
+        const updatePayload = {
           user_id: buyerId,
           status: 'PAID',
           payment_method: (orderData.payment_method || 'PIX').toUpperCase(),
@@ -269,7 +268,21 @@ export default async function handler(req, res) {
             email_dispatched_at: new Date().toISOString(),
             sales_inserted: insertedCount
           }
-        }, { onConflict: 'billing_id' });
+        };
+        const { data: updatedBilling } = await supabase
+          .from('abacate_pay_billings')
+          .update(updatePayload)
+          .eq('billing_id', orderId)
+          .select('billing_id');
+
+        if (!updatedBilling || updatedBilling.length === 0) {
+          const fallbackAmount = Number(billingRecord?.amount) || Math.round((Number(orderData.total || orderData.total_amount || 0)) * 100) || 0;
+          await supabase.from('abacate_pay_billings').upsert({
+            billing_id: orderId,
+            amount: fallbackAmount,
+            ...updatePayload
+          }, { onConflict: 'billing_id' });
+        }
       } catch (bErr) {
         console.warn('[Appmax Webhook] Erro ao atualizar status do faturamento:', bErr);
       }
