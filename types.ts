@@ -195,6 +195,7 @@ export interface AbandonedCart {
   items: CartItem[];
   date: string;
   status: 'pending' | 'recovered' | 'contacted' | 'converted' | 'lost';
+  isPixPending?: boolean;
 }
 
 export interface PurchasedPhoto extends Photo {
@@ -329,6 +330,7 @@ export type PageRoute =
   { name: 'cart' } |
   { name: 'checkout' } |
   { name: 'checkout-success'; photoIds?: string[] } |
+  { name: 'order-delivery'; token: string } |
   { name: 'welcome'; role?: 'photographer' | 'customer' | 'producer' | 'pending-approval' } |
 
   { name: 'face-search' } |

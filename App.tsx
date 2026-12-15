@@ -66,6 +66,7 @@ const PhotoDetailPage = lazyWithRetry(() => import('./pages/PhotoDetailPage'));
 const CustomerDashboardPage = lazyWithRetry(() => import('./pages/CustomerDashboardPage'));
 const CheckoutPage = lazyWithRetry(() => import('./pages/CheckoutPage'));
 const CheckoutSuccessPage = lazyWithRetry(() => import('./pages/CheckoutSuccessPage'));
+const OrderDeliveryPage = lazyWithRetry(() => import('./pages/OrderDeliveryPage'));
 const HelpCenterPage = lazyWithRetry(() => import('./pages/HelpCenterPage'));
 const NotFoundPage = lazyWithRetry(() => import('./pages/NotFoundPage'));
 const WelcomePage = lazyWithRetry(() => import('./pages/WelcomePage'));
@@ -219,6 +220,7 @@ const MainApp: React.FC = () => {
             case 'cart': return '/carrinho';
             case 'checkout': return '/checkout';
             case 'checkout-success': return '/checkout-success';
+            case 'order-delivery': return `/pedido/${page.token}`;
             case 'welcome': return page.role ? `/bem-vindo?role=${page.role}` : '/bem-vindo';
 
             // case 'face-search': return '/busca-facial'; // Modal usually
@@ -277,6 +279,9 @@ const MainApp: React.FC = () => {
 
         const portfolioMatch = pathname.match(/^\/portfolio\/(.+)$/);
         if (portfolioMatch) return { name: 'photographer-portfolio', photographerId: portfolioMatch[1] };
+
+        const orderMatch = pathname.match(/^\/pedido\/([a-zA-Z0-9_-]+)$/);
+        if (orderMatch) return { name: 'order-delivery', token: orderMatch[1] };
 
         return { name: 'not-found' };
     };
@@ -554,18 +559,15 @@ const MainApp: React.FC = () => {
 
     const handleCheckoutInit = () => {
         if (cartItems.length === 0) return;
-        if (!currentUser) {
-            showToast("Você precisa estar logado para finalizar a compra.", "error");
-            handleNavigate({ name: 'login' });
-            return;
-        }
         handleNavigate({ name: 'checkout' });
     }
 
-    const handlePurchaseComplete = () => {
+    const handlePurchaseComplete = (options?: { skipRedirect?: boolean }) => {
         showToast("Compra realizada com sucesso!", "success");
         setCartItems([]);
-        handleNavigate({ name: 'customer-dashboard' });
+        if (!options?.skipRedirect) {
+            handleNavigate({ name: 'customer-dashboard' });
+        }
     };
 
     const renderPage = () => {
@@ -637,6 +639,8 @@ const MainApp: React.FC = () => {
                 return <CheckoutPage cartItemIds={cartItems} currentUser={currentUser} onPurchaseComplete={handlePurchaseComplete} onNavigate={handleNavigate} />;
             case 'checkout-success':
                 return <CheckoutSuccessPage currentUser={currentUser} purchasedPhotoIds={currentPage.name === 'checkout-success' ? currentPage.photoIds : undefined} onClearCart={() => setCartItems([])} onNavigate={handleNavigate} />;
+            case 'order-delivery':
+                return <OrderDeliveryPage orderToken={currentPage.token} currentUser={currentUser} onClearCart={() => setCartItems([])} onNavigate={handleNavigate} onLoginSuccess={handleLoginSuccess} />;
             case 'welcome':
                 return <WelcomePage onNavigate={handleNavigate} role={currentPage.name === 'welcome' ? currentPage.role : undefined} />;
 
@@ -650,7 +654,7 @@ const MainApp: React.FC = () => {
         }
     }
 
-    const showFooter = !['admin', 'photographer', 'producer', 'login', 'register', 'pending-approval', 'checkout', 'checkout-success'].includes(currentPage.name);
+    const showFooter = !['admin', 'photographer', 'producer', 'login', 'register', 'pending-approval', 'checkout', 'checkout-success', 'order-delivery'].includes(currentPage.name);
 
     return (
         <div className="bg-neutral-100 text-neutral-800 min-h-screen flex flex-col font-sans relative">

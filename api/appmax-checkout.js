@@ -1,5 +1,13 @@
 import { createClient } from '@supabase/supabase-js';
 import appmax from '../lib/appmax-client.js';
+import {
+  generateOrderAccessToken,
+  getTokenExpiryIso,
+  safeTokenEqual,
+  resolveOrCreateInvisibleCustomer,
+  upsertBuyerCartLead,
+  finalizePaidOrder,
+} from '../lib/order-finalizer.js';
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -23,6 +31,133 @@ export default async function handler(req, res) {
     }
 
     const supabase = createClient(supabaseUrl, supabaseServiceRole);
+
+    const action = req.query?.action || req.body?.action;
+
+    // AÇÃO 1: Captura antecipada de Lead de Checkout (Conta Invisível + Carrinho Abandonado)
+    if (action === 'capture-lead') {
+      const { photoIds = [], customer = {} } = req.body || {};
+      if (!customer.email || !String(customer.email).includes('@')) {
+        return res.status(400).json({ error: 'E-mail inválido.' });
+      }
+      const resolved = await resolveOrCreateInvisibleCustomer(supabase, {
+        userId: customer.userId || null,
+        name: customer.name,
+        email: customer.email,
+        phone: customer.phone,
+        cpf: customer.cpf || customer.taxId,
+      });
+      if (resolved.userId && Array.isArray(photoIds) && photoIds.length > 0) {
+        await upsertBuyerCartLead(supabase, resolved.userId, photoIds);
+      }
+      return res.status(200).json({
+        ok: true,
+        userId: resolved.userId,
+        existingAccount: resolved.existingAccount,
+        isNewAccount: resolved.isNewAccount,
+      });
+    }
+
+    // AÇÃO 2: Polling em tempo real do status do pedido (PIX / Cartão) via orderToken (funciona sem login!)
+    if (action === 'check-order-status') {
+      const { orderId, orderToken } = req.body || {};
+      if (!orderId || !orderToken) {
+        return res.status(400).json({ error: 'orderId e orderToken são obrigatórios.' });
+      }
+
+      const { data: billing } = await supabase
+        .from('abacate_pay_billings')
+        .select('*')
+        .eq('billing_id', String(orderId))
+        .maybeSingle();
+
+      const storedToken = billing?.access_token || billing?.metadata?.access_token;
+      if (!billing || !storedToken || !safeTokenEqual(orderToken, storedToken)) {
+        return res.status(403).json({ error: 'Token de pedido inválido.' });
+      }
+
+      // Já marcado como pago no banco?
+      if (String(billing.status || '').toUpperCase() === 'PAID') {
+        await finalizePaidOrder(supabase, { billingRecord: billing, paymentMethod: billing.payment_method || 'PIX' });
+        return res.status(200).json({ paid: true, status: 'PAID', orderToken: storedToken });
+      }
+
+      // Já existem vendas inseridas pelo webhook?
+      const { data: existingSales } = await supabase
+        .from('sales')
+        .select('id')
+        .eq('billing_id', String(orderId))
+        .limit(1);
+
+      if (existingSales && existingSales.length > 0) {
+        await finalizePaidOrder(supabase, { billingRecord: billing, paymentMethod: billing.payment_method || 'PIX' });
+        return res.status(200).json({ paid: true, status: 'PAID', orderToken: storedToken });
+      }
+
+      // Consulta ativa na Appmax (fallback ultra-rápido caso o webhook ainda não tenha chegado)
+      try {
+        const token = await appmax.getAccessToken();
+        const baseUrl = appmax.getBaseUrl ? appmax.getBaseUrl() : 'https://api.appmax.com.br/v1';
+        const resOrder = await fetch(`${baseUrl}/orders/${encodeURIComponent(orderId)}`, {
+          headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+        });
+        const orderJson = await resOrder.json().catch(() => ({}));
+        const orderObj = orderJson?.data?.order || orderJson?.data || orderJson;
+        const statusStr = String(orderObj?.status || '').toLowerCase();
+
+        if (['aprovado', 'paid', 'pago', 'approved', 'authorized', 'autorizado'].includes(statusStr)) {
+          await finalizePaidOrder(supabase, {
+            billingRecord: billing,
+            paymentMethod: orderJson?.data?.payment?.method || billing.payment_method || 'PIX',
+          });
+          return res.status(200).json({ paid: true, status: 'PAID', orderToken: storedToken });
+        }
+      } catch (pollErr) {
+        console.warn('[Checkout Poll] Consulta Appmax pendente:', pollErr.message);
+      }
+
+      return res.status(200).json({ paid: false, status: billing.status || 'PENDING' });
+    }
+
+    // AÇÃO 3: Definir senha opcional pós-compra (apenas para conta recém-criada via checkout invisível)
+    if (action === 'set-guest-password') {
+      const { orderToken, password } = req.body || {};
+      if (!orderToken || !password || String(password).length < 6) {
+        return res.status(400).json({ error: 'A senha deve ter pelo menos 6 caracteres.' });
+      }
+
+      const { data: billing } = await supabase
+        .from('abacate_pay_billings')
+        .select('*')
+        .eq('access_token', String(orderToken))
+        .maybeSingle();
+
+      if (!billing || String(billing.status || '').toUpperCase() !== 'PAID' || !billing.user_id) {
+        return res.status(403).json({ error: 'Pedido inválido ou ainda não pago.' });
+      }
+
+      if (!billing.metadata?.allowPasswordSetup) {
+        return res.status(400).json({ error: 'Esta conta já possui senha configurada. Use "Esqueci minha senha" no login se precisar redefinir.' });
+      }
+
+      const { error: updErr } = await supabase.auth.admin.updateUserById(billing.user_id, {
+        password: String(password),
+        email_confirm: true,
+      });
+      if (updErr) {
+        return res.status(500).json({ error: 'Não foi possível salvar sua senha agora.' });
+      }
+
+      await supabase
+        .from('abacate_pay_billings')
+        .update({
+          metadata: { ...(billing.metadata || {}), allowPasswordSetup: false, passwordSetAt: new Date().toISOString() },
+          updated_at: new Date().toISOString(),
+        })
+        .eq('billing_id', billing.billing_id);
+
+      return res.status(200).json({ ok: true, email: billing.customer_email });
+    }
 
     const {
       photoIds,
@@ -163,7 +298,20 @@ export default async function handler(req, res) {
       }
     }
 
-    // 6. Cadastrar Cliente na Appmax
+    // 6. Garantir Conta Invisível ou vincular usuário existente + gravar lead no carrinho abandonado
+    const customerResolution = await resolveOrCreateInvisibleCustomer(supabase, {
+      userId: customer.userId || null,
+      name: customer.name,
+      email: customer.email,
+      phone: customer.phone,
+      cpf: customer.cpf || customer.taxId,
+    });
+    const resolvedUserId = customerResolution.userId || customer.userId || null;
+    if (resolvedUserId) {
+      await upsertBuyerCartLead(supabase, resolvedUserId, photoIds);
+    }
+
+    // 6.1 Cadastrar Cliente na Appmax
     const nameParts = (customer.name || 'Cliente').trim().split(' ');
     const firstname = nameParts[0];
     const lastname = nameParts.slice(1).join(' ') || 'FotoClic';
@@ -186,30 +334,39 @@ export default async function handler(req, res) {
     });
 
     const orderId = String(appmaxOrder.id || appmaxOrder.order_id || appmaxOrder);
+    const orderAccessToken = generateOrderAccessToken();
+    const orderAccessExpiresAt = getTokenExpiryIso(90);
 
-    // Salvar o pedido no banco de dados para rastreamento infalível do webhook e sincronização
+    const billingPayload = {
+      billing_id: orderId,
+      user_id: resolvedUserId,
+      amount: Math.round(finalOrderTotal * 100),
+      status: 'PENDING',
+      items: photoIds,
+      customer_name: customer.name,
+      customer_email: (customer.email || '').toLowerCase().trim(),
+      customer_cpf: (customer.cpf || customer.taxId || '').replace(/\D/g, ''),
+      customer_phone: (customer.phone || '').replace(/\D/g, ''),
+      payment_method: paymentMethod.toUpperCase(),
+      terms_accepted: true,
+      access_token: orderAccessToken,
+      access_token_expires_at: orderAccessExpiresAt,
+      metadata: {
+        userId: resolvedUserId,
+        photoIds: photoIds,
+        cartIds: photoIds,
+        total: finalOrderTotal,
+        couponCode: couponCode || null,
+        gateway: 'appmax',
+        access_token: orderAccessToken,
+        allowPasswordSetup: Boolean(customerResolution.allowPasswordSetup),
+        created_at: new Date().toISOString()
+      }
+    };
+
+    // Salvar o pedido no banco de dados para rastreamento infalível do webhook e entrega imediata
     try {
-      await supabase.from('abacate_pay_billings').upsert({
-        billing_id: orderId,
-        user_id: customer.userId || null,
-        amount: Math.round(finalOrderTotal * 100),
-        status: 'PENDING',
-        items: photoIds,
-        customer_name: customer.name,
-        customer_email: (customer.email || '').toLowerCase().trim(),
-        customer_cpf: (customer.cpf || customer.taxId || '').replace(/\D/g, ''),
-        payment_method: paymentMethod.toUpperCase(),
-        terms_accepted: true,
-        metadata: {
-          userId: customer.userId || null,
-          photoIds: photoIds,
-          cartIds: photoIds,
-          total: finalOrderTotal,
-          couponCode: couponCode || null,
-          gateway: 'appmax',
-          created_at: new Date().toISOString()
-        }
-      }, { onConflict: 'billing_id' });
+      await supabase.from('abacate_pay_billings').upsert(billingPayload, { onConflict: 'billing_id' });
     } catch (dbErr) {
       console.warn('[Appmax Checkout] Falha ao registrar billing prévio no banco:', dbErr);
     }
@@ -232,6 +389,8 @@ export default async function handler(req, res) {
         success: true,
         gateway: 'appmax',
         order_id: orderId,
+        order_token: orderAccessToken,
+        is_new_account: Boolean(customerResolution.isNewAccount),
         payment_method: 'pix',
         total: finalOrderTotal,
         pix: {
@@ -256,10 +415,21 @@ export default async function handler(req, res) {
         cpf: customer.cpf || customer.taxId
       });
 
+      const cardStatus = String(cardResult?.status || 'paid').toLowerCase();
+      const isCardApproved = ['paid', 'approved', 'authorized', 'aprovado', 'pago', 'autorizado'].includes(cardStatus) || !cardResult?.status;
+      if (isCardApproved) {
+        await finalizePaidOrder(supabase, {
+          billingRecord: billingPayload,
+          paymentMethod: 'CREDIT_CARD',
+        });
+      }
+
       return res.status(200).json({
         success: true,
         gateway: 'appmax',
         order_id: orderId,
+        order_token: orderAccessToken,
+        is_new_account: Boolean(customerResolution.isNewAccount),
         payment_method: 'credit_card',
         total: finalOrderTotal,
         status: cardResult.status || 'paid',

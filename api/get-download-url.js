@@ -33,7 +33,74 @@ export default async function handler(req, res) {
     }
 
     try {
-        const { photoId, action } = req.body || {};
+        const { photoId, action, orderToken } = req.body || {};
+
+        // Rota pública protegida por token criptográfico (/pedido/:token) — Lista fotos do pedido pago sem precisar de login
+        if (action === 'get-order-by-token' || req.query.action === 'get-order-by-token') {
+            const tokenStr = String(orderToken || req.query.orderToken || '').trim();
+            if (!tokenStr || tokenStr.length < 32) {
+                return res.status(400).json({ error: 'Link de pedido inválido.' });
+            }
+
+            const adminClient = createClient(supabaseUrl, serviceKey);
+            const { data: billing } = await adminClient
+                .from('abacate_pay_billings')
+                .select('*')
+                .eq('access_token', tokenStr)
+                .maybeSingle();
+
+            if (!billing) {
+                return res.status(404).json({ error: 'Pedido não encontrado ou link expirado.' });
+            }
+
+            if (billing.access_token_expires_at && new Date(billing.access_token_expires_at).getTime() < Date.now()) {
+                return res.status(410).json({ error: 'Este link de download expirou. Acesse Minhas Compras com seu e-mail para baixar novamente.' });
+            }
+
+            const isPaid = String(billing.status || '').toUpperCase() === 'PAID';
+            const rawIds = Array.isArray(billing.items) && billing.items.length > 0
+                ? billing.items
+                : (billing.metadata?.photoIds || billing.metadata?.cartIds || []);
+
+            let photosList = [];
+            if (isPaid && rawIds.length > 0) {
+                const { data: dbPhotos } = await adminClient
+                    .from('photos')
+                    .select('id, title, preview_url, thumb_url, resolution, price, media_type, video_uid, photographer_id')
+                    .in('id', rawIds);
+
+                const photogIds = [...new Set((dbPhotos || []).map((p) => p.photographer_id).filter(Boolean))];
+                const photogMap = {};
+                if (photogIds.length > 0) {
+                    const { data: phRows } = await adminClient.from('users').select('id, name').in('id', photogIds);
+                    (phRows || []).forEach((u) => { photogMap[u.id] = u.name; });
+                }
+
+                photosList = (dbPhotos || []).map((p) => ({
+                    id: p.id,
+                    title: p.title,
+                    preview_url: p.preview_url,
+                    thumb_url: p.thumb_url,
+                    resolution: p.resolution,
+                    price: p.price,
+                    media_type: p.media_type,
+                    photographer_name: photogMap[p.photographer_id] || 'Fotógrafo FotoClic',
+                }));
+            }
+
+            return res.status(200).json({
+                orderId: billing.billing_id,
+                status: billing.status,
+                paid: isPaid,
+                customerName: billing.customer_name || 'Cliente',
+                customerEmail: billing.customer_email || '',
+                paymentMethod: billing.payment_method || 'PIX',
+                total: billing.metadata?.total || (Number(billing.amount || 0) / 100),
+                paidAt: billing.updated_at || billing.created_at,
+                canSetPassword: Boolean(billing.metadata?.allowPasswordSetup),
+                photos: photosList,
+            });
+        }
 
         // Rota para geração de Presigned Upload URLs do S3 (Flash Upload)
         if (action === 'getUploadUrl' || action === 's3-upload-url' || req.query.action === 'getUploadUrl') {
@@ -81,21 +148,24 @@ export default async function handler(req, res) {
             });
         }
 
-        // --- Extrair JWT do usuário autenticado para operações de compra/download ---
+        // --- Extrair JWT do usuário autenticado OU validar orderToken para download sem senha ---
         const authHeader = req.headers.authorization || '';
         const userJwt = authHeader.replace('Bearer ', '').trim();
+        const hasOrderToken = typeof orderToken === 'string' && orderToken.trim().length >= 32;
 
-        if (!userJwt) {
+        if (!userJwt && !hasOrderToken) {
             return res.status(401).json({ error: 'Não autenticado.' });
         }
 
         // Rota para buscar compras do usuário autenticado com fotos e fotógrafos
         if (action === 'get-purchases' || req.query.action === 'get-purchases') {
+            if (!userJwt) return res.status(401).json({ error: 'Não autenticado.' });
             return await handleGetPurchases(req, res, userJwt, supabaseUrl, serviceKey);
         }
 
         // Rota para sincronização de compras pendentes (Consolidado de sync-purchases.js)
         if (action === 'sync-purchases' || req.query.action === 'sync-purchases' || !photoId) {
+            if (!userJwt) return res.status(401).json({ error: 'Não autenticado.' });
             return await handleSyncPurchases(req, res, userJwt, supabaseUrl, serviceKey);
         }
 
@@ -108,27 +178,54 @@ export default async function handler(req, res) {
         // Cliente com service role (para gerar signed URL)
         const adminClient = createClient(supabaseUrl, serviceKey);
 
-        // Cliente autenticado como o usuário (para verificar RLS)
-        const userClient = createClient(supabaseUrl, process.env.VITE_SUPABASE_ANON_KEY, {
-            global: { headers: { Authorization: `Bearer ${userJwt}` } }
-        });
+        let userId = null;
+        let authorizedByToken = false;
 
-        // 1. Identificar o usuário pelo JWT
-        const { data: { user }, error: userError } = await userClient.auth.getUser();
-        if (userError || !user) {
-            return res.status(401).json({ error: 'Token inválido ou expirado.' });
+        if (hasOrderToken) {
+            const { data: tokenBilling } = await adminClient
+                .from('abacate_pay_billings')
+                .select('billing_id, user_id, status, items, metadata, access_token_expires_at')
+                .eq('access_token', orderToken.trim())
+                .maybeSingle();
+
+            const isPaidToken = tokenBilling && String(tokenBilling.status || '').toUpperCase() === 'PAID';
+            const notExpired = !tokenBilling?.access_token_expires_at || new Date(tokenBilling.access_token_expires_at).getTime() >= Date.now();
+            const allowedItems = Array.isArray(tokenBilling?.items) && tokenBilling.items.length > 0
+                ? tokenBilling.items
+                : (tokenBilling?.metadata?.photoIds || tokenBilling?.metadata?.cartIds || []);
+
+            if (!isPaidToken || !notExpired || !allowedItems.includes(photoId)) {
+                return res.status(403).json({ error: 'Link de pedido inválido, expirado ou não autorizado para esta foto.' });
+            }
+
+            userId = tokenBilling.user_id || `order_${tokenBilling.billing_id}`;
+            authorizedByToken = true;
         }
 
-        const userId = user.id;
+        let isAdmin = false;
+        if (!authorizedByToken) {
+            // Cliente autenticado como o usuário (para verificar RLS)
+            const userClient = createClient(supabaseUrl, process.env.VITE_SUPABASE_ANON_KEY, {
+                global: { headers: { Authorization: `Bearer ${userJwt}` } }
+            });
 
-        // Verificar se o usuário solicitante é administrador
-        const { data: userProfile } = await adminClient
-            .from('users')
-            .select('role, email')
-            .eq('id', userId)
-            .maybeSingle();
+            // 1. Identificar o usuário pelo JWT
+            const { data: { user }, error: userError } = await userClient.auth.getUser();
+            if (userError || !user) {
+                return res.status(401).json({ error: 'Token inválido ou expirado.' });
+            }
 
-        const isAdmin = userProfile?.role === 'admin' || user.email === 'svalmauricio@gmail.com';
+            userId = user.id;
+
+            // Verificar se o usuário solicitante é administrador
+            const { data: userProfile } = await adminClient
+                .from('users')
+                .select('role, email')
+                .eq('id', userId)
+                .maybeSingle();
+
+            isAdmin = userProfile?.role === 'admin' || user.email === 'svalmauricio@gmail.com';
+        }
 
         // 2. Buscar dados da foto
         const { data: photo, error: photoError } = await adminClient
@@ -141,10 +238,10 @@ export default async function handler(req, res) {
             return res.status(404).json({ error: 'Foto não encontrada.' });
         }
 
-        // 3. Verificar permissão: dono da foto OU admin OU comprador
+        // 3. Verificar permissão: token de pedido pago OU dono da foto OU admin OU comprador logado
         const isOwner = photo.photographer_id === userId;
 
-        if (!isOwner && !isAdmin) {
+        if (!authorizedByToken && !isOwner && !isAdmin) {
             const { data: sale } = await adminClient
                 .from('sales')
                 .select('id')

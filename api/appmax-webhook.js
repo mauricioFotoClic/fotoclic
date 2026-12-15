@@ -1,10 +1,12 @@
 import { createClient } from '@supabase/supabase-js';
 import crypto from 'crypto';
 import { notifyNewSaleToTelegram } from '../lib/telegram-ai-service.js';
+import { getSecret } from '../lib/secrets-manager.js';
+import { generateOrderAccessToken, getTokenExpiryIso } from '../lib/order-finalizer.js';
 
 // Helper para envio de e-mails via SMTP Locaweb
 async function sendLocawebEmail({ to, subject, html }) {
-  const token = process.env.LOCAWEB_SMTP_TOKEN;
+  const token = await getSecret('LOCAWEB_SMTP_TOKEN');
   if (!token) {
     console.warn('[Appmax Webhook Email] LOCAWEB_SMTP_TOKEN não configurado.');
     return false;
@@ -248,16 +250,21 @@ export default async function handler(req, res) {
         photographerSalesMap[photo.photographer_id].photos.push(photo);
       }
 
-      // 6. Atualizar registro de faturamento para PAID com marcação de e-mail disparado
+      // 6. Atualizar registro de faturamento para PAID com marcação de e-mail disparado + access_token
+      const orderAccessToken = billingRecord?.access_token || billingRecord?.metadata?.access_token || generateOrderAccessToken();
+      const orderAccessExpiresAt = billingRecord?.access_token_expires_at || getTokenExpiryIso(90);
       try {
         await supabase.from('abacate_pay_billings').upsert({
           billing_id: orderId,
           user_id: buyerId,
           status: 'PAID',
           payment_method: (orderData.payment_method || 'PIX').toUpperCase(),
+          access_token: orderAccessToken,
+          access_token_expires_at: orderAccessExpiresAt,
           updated_at: new Date().toISOString(),
           metadata: {
             ...(billingRecord?.metadata || {}),
+            access_token: orderAccessToken,
             email_sent: true,
             email_dispatched_at: new Date().toISOString(),
             sales_inserted: insertedCount
@@ -369,15 +376,18 @@ export default async function handler(req, res) {
                   ${photoListHtml}
                 </div>
 
-                <!-- Botão de Ação para o Painel do Cliente -->
-                <div style="text-align: center; margin: 32px 0 24px;">
-                  <a href="${siteUrl}/minhas-compras" style="background-color: #FF6B00; color: #ffffff; padding: 16px 36px; text-decoration: none; border-radius: 50px; font-size: 15px; font-weight: bold; display: inline-block; box-shadow: 0 4px 14px rgba(255, 107, 0, 0.35);">
-                    📥 Acessar Meu Painel e Baixar Fotos
+                <!-- Botão de Ação Direto Sem Senha + Link Painel -->
+                <div style="text-align: center; margin: 32px 0 16px;">
+                  <a href="${siteUrl}/pedido/${orderAccessToken}" style="background-color: #FF6B00; color: #ffffff; padding: 16px 36px; text-decoration: none; border-radius: 50px; font-size: 15px; font-weight: bold; display: inline-block; box-shadow: 0 4px 14px rgba(255, 107, 0, 0.35);">
+                    📥 Baixar Minhas Fotos 4K Agora (Sem Senha)
                   </a>
+                </div>
+                <div style="text-align: center; margin: 0 0 24px; font-size: 13px; color: #64748b;">
+                  Ou acesse pelo painel: <a href="${siteUrl}/minhas-compras" style="color: #FF6B00; font-weight: 600;">Minhas Compras</a>
                 </div>
 
                 <div style="background: #f8fafc; border-radius: 10px; padding: 16px; border: 1px solid #e2e8f0; font-size: 13px; color: #64748b; line-height: 1.5;">
-                  💡 Suas fotos já estão disponíveis em alta definição no seu painel. Basta clicar no botão acima para fazer o download a qualquer momento.
+                  💡 Guarde este e-mail! O botão acima libera o download das suas fotos em alta definição em qualquer celular ou computador por 90 dias, sem precisar digitar senha.
                 </div>
               </div>
 

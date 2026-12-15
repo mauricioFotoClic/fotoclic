@@ -3213,6 +3213,7 @@ export const api = {
             date:
               cart.updated_at || cart.created_at || new Date().toISOString(),
             status: "pending", // You can persist this in database if you expand the schema later
+            isPixPending: Boolean(cart.is_pix_pending),
           });
         }
       });
@@ -4003,6 +4004,7 @@ export const api = {
       cvv?: string;
     };
     customer: {
+      userId?: string;
       name: string;
       email: string;
       cpf?: string;
@@ -4011,6 +4013,8 @@ export const api = {
   }): Promise<{
     success: boolean;
     orderId: string | number;
+    orderToken?: string;
+    isNewAccount?: boolean;
     paymentMethod: 'pix' | 'credit_card';
     total: number;
     pix_code?: string;
@@ -4042,6 +4046,8 @@ export const api = {
     return {
       success: result.success ?? true,
       orderId: result.order_id ?? result.orderId,
+      orderToken: result.order_token,
+      isNewAccount: Boolean(result.is_new_account),
       paymentMethod: result.payment_method ?? payload.paymentMethod ?? 'pix',
       total: result.total,
       pix_code: result.pix?.qr_code ?? result.pix_code,
@@ -4051,6 +4057,87 @@ export const api = {
       payment: result.payment,
       error: result.error
     };
+  },
+
+  captureCheckoutLead: async (payload: {
+    photoIds: string[];
+    customer: { userId?: string; name: string; email: string; phone?: string; cpf?: string };
+  }): Promise<{ ok: boolean; existingAccount?: boolean; isNewAccount?: boolean; userId?: string }> => {
+    try {
+      const res = await fetch('/api/appmax-checkout?action=capture-lead', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'capture-lead', ...payload }),
+      });
+      if (!res.ok) return { ok: false };
+      return await res.json();
+    } catch {
+      return { ok: false };
+    }
+  },
+
+  checkOrderStatus: async (orderId: string | number, orderToken: string): Promise<{ paid: boolean; status?: string; orderToken?: string }> => {
+    const res = await fetch('/api/appmax-checkout?action=check-order-status', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'check-order-status', orderId, orderToken }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Erro ao verificar status do pagamento.');
+    return data;
+  },
+
+  getOrderByToken: async (orderToken: string): Promise<{
+    orderId: string;
+    status: string;
+    paid: boolean;
+    customerName: string;
+    customerEmail: string;
+    paymentMethod: string;
+    total: number;
+    paidAt: string;
+    canSetPassword: boolean;
+    photos: Array<{
+      id: string;
+      title: string;
+      preview_url: string;
+      thumb_url?: string;
+      resolution?: string;
+      price: number;
+      media_type?: string;
+      photographer_name: string;
+    }>;
+  }> => {
+    const res = await fetch('/api/get-download-url?action=get-order-by-token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'get-order-by-token', orderToken }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Não foi possível carregar seu pedido.');
+    return data;
+  },
+
+  getSecureDownloadUrlByOrderToken: async (photoId: string, orderToken: string): Promise<string> => {
+    const res = await fetch('/api/get-download-url', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ photoId, orderToken }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.url) throw new Error(data.error || 'Não foi possível gerar o link de download.');
+    return data.url;
+  },
+
+  setGuestAccountPassword: async (orderToken: string, password: string): Promise<{ ok: boolean; email?: string }> => {
+    const res = await fetch('/api/appmax-checkout?action=set-guest-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'set-guest-password', orderToken, password }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Não foi possível definir sua senha.');
+    return data;
   },
 
   getAppmaxStats: async (): Promise<any> => {

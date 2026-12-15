@@ -97,7 +97,9 @@ const PhotographerAbandonedCarts: React.FC<PhotographerAbandonedCartsProps> = ({
         const templates = user.communication_templates?.abandoned_cart || {
             email_subject: "Você esqueceu algo especial no FotoClic!",
             email_body: "Olá {{nome_cliente}},\n\nNotamos que você deixou algumas fotos incríveis no seu carrinho:\n\n{{lista_fotos}}\n\nElas ainda estão esperando por você. Clique aqui para finalizar sua compra!\n\nAtenciosamente,\n{{nome_fotografo}}",
-            whatsapp_text: "Olá {{nome_cliente}}, aqui é {{nome_fotografo}} da FotoClic! \n\nVi que você deixou algumas fotos no seu carrinho: \n{{lista_fotos}} \n\nElas estão incríveis! Gostaria de alguma ajuda para finalizar sua compra?"
+            whatsapp_text: cart.isPixPending
+                ? "Olá {{nome_cliente}}, aqui é {{nome_fotografo}} da FotoClic! \n\nVi que você chegou a gerar o PIX para suas fotos: \n{{lista_fotos}} \n\nPrecisa de um novo código PIX ou alguma ajuda para concluir e baixar em 4K?"
+                : "Olá {{nome_cliente}}, aqui é {{nome_fotografo}} da FotoClic! \n\nVi que você deixou algumas fotos no seu carrinho: \n{{lista_fotos}} \n\nElas estão incríveis! Gostaria de alguma ajuda para finalizar sua compra?"
         };
 
         const congrats_text = "Olá {{nome_cliente}}, aqui é {{nome_fotografo}}! Muito obrigado pela sua compra! Espero que você ame as fotos tanto quanto eu amei tirá-las. 📸❤️";
@@ -241,7 +243,14 @@ const PhotographerAbandonedCarts: React.FC<PhotographerAbandonedCartsProps> = ({
                                 <div key={cart.id} className="p-4 bg-white relative">
                                     <div className="flex items-start justify-between mb-3">
                                         <div>
-                                            <p className="font-semibold text-neutral-800 text-lg">{cart.userName}</p>
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                <p className="font-semibold text-neutral-800 text-lg">{cart.userName}</p>
+                                                {cart.isPixPending && (
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-orange-100 text-orange-800 border border-orange-300">
+                                                        🔥 PIX Pendente
+                                                    </span>
+                                                )}
+                                            </div>
                                             {cart.userPhone && <p className="text-xs text-neutral-500 mt-0.5">📱 {cart.userPhone}</p>}
                                         </div>
                                         
@@ -402,7 +411,14 @@ const PhotographerAbandonedCarts: React.FC<PhotographerAbandonedCartsProps> = ({
                                                         {cart.userName.charAt(0).toUpperCase()}
                                                     </div>
                                                     <div>
-                                                        <div className="font-bold text-neutral-800">{cart.userName}</div>
+                                                        <div className="flex items-center gap-2">
+                                                            <span className="font-bold text-neutral-800">{cart.userName}</span>
+                                                            {cart.isPixPending && (
+                                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-orange-100 text-orange-800 border border-orange-300">
+                                                                    🔥 PIX Pendente
+                                                                </span>
+                                                            )}
+                                                        </div>
                                                         <div className="text-xs text-neutral-500">{cart.userEmail}</div>
                                                         {cart.userPhone && (
                                                             <div className="text-[10px] font-medium text-neutral-400 mt-0.5">
