@@ -266,6 +266,8 @@ export default async function handler(req, res) {
             access_token: orderAccessToken,
             email_sent: true,
             email_dispatched_at: new Date().toISOString(),
+            telegram_notified: true,
+            telegram_notified_at: new Date().toISOString(),
             sales_inserted: insertedCount
           }
         };

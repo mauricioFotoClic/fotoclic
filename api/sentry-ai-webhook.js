@@ -10,6 +10,7 @@ import {
   sendTelegramMenu
 } from '../lib/telegram-ai-service.js';
 import { sendLocawebEmail } from '../lib/sale-notifications.js';
+import { getSecret } from '../lib/secrets-manager.js';
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -20,7 +21,7 @@ export default async function handler(req, res) {
     return res.status(200).end();
   }
 
-  const TELEGRAM_BOT_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+  const TELEGRAM_BOT_TOKEN = await getSecret('TELEGRAM_BOT_TOKEN');
   const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const supabase = createClient(supabaseUrl, serviceKey);
