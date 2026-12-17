@@ -8,6 +8,7 @@ import PhotoCard from '../components/PhotoCard';
 import WatermarkedImage from '../components/WatermarkedImage';
 import SEO from '../components/SEO';
 import OfficialStoreSection from '../components/home/OfficialStoreSection';
+import ClicFastPromoSection from '../components/home/ClicFastPromoSection';
 import { getOptimizedImageUrl } from '../utils/imageOptimization';
 import { getAvatarFallbackUrl, includesNormalized } from '../utils/stringUtils';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -519,6 +520,9 @@ const HomePage: React.FC<HomePageProps> = ({ onNavigate, onAddToCart, currentUse
           </div>
         </div>
       </section>
+
+      {/* ── Novidade ClicFast (Em Breve) ──────────────────────────────────── */}
+      <ClicFastPromoSection onNavigate={onNavigate} currentUser={currentUser} />
 
       {/* ── 1. Categorias (Carousel) ──────────────────────────────────────── */}
 

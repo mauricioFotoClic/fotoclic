@@ -616,7 +616,7 @@ const AdminVaultHealth: React.FC = () => {
                         </div>
                         <h1 className="text-2xl font-bold tracking-tight">Central de Chaves & Saúde dos Serviços</h1>
                         <p className="text-sm text-slate-300 mt-1 max-w-2xl">
-                            Crie, edite, teste antes de salvar, ative chaves reserva (auto-failover) e monitore os 8 serviços críticos do FotoClic em tempo real — sem precisar abrir a Vercel nem fazer redeploy.
+                            Crie, edite, teste antes de salvar, ative chaves reserva (auto-failover) e monitore os {coreServices.length} serviços essenciais do FotoClic em tempo real — sem precisar abrir a Vercel nem fazer redeploy.
                         </p>
                     </div>
 
@@ -627,7 +627,7 @@ const AdminVaultHealth: React.FC = () => {
                             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white text-sm font-semibold shadow-sm transition-colors"
                         >
                             <span className={checkingAll ? 'animate-spin inline-block' : ''}>🔄</span>
-                            {checkingAll ? 'Testando 8 serviços...' : 'Verificar Tudo Agora'}
+                            {checkingAll ? `Testando ${coreServices.length} serviços...` : 'Verificar Tudo Agora'}
                         </button>
                         <button
                             onClick={() => openCreateModal()}
