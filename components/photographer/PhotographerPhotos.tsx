@@ -268,6 +268,7 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
         try {
             const evPhotos = await api.getPhotographerPhotosByEventId(event.id, user.id);
             setPhotos(evPhotos);
+            setEventPhotoCounts(prev => ({ ...prev, [event.id]: evPhotos.length }));
         } catch (e) {
             console.error(e);
             showToast("Erro ao carregar fotos do evento", "error");
@@ -936,7 +937,19 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
                 <div className="flex items-center gap-2">
                     {view === 'photos' && (
                         <button
-                            onClick={() => { setView('events'); setSelectedEvent(null); }}
+                            onClick={() => {
+                                if (selectedEvent) {
+                                    setEventPhotoCounts(prev => ({ ...prev, [selectedEvent.id]: photos.length }));
+                                }
+                                setView('events');
+                                setSelectedEvent(null);
+                                const ids = events.map(e => e.id);
+                                if (ids.length > 0) {
+                                    api.getEventPhotoCounts(user.id, ids, false, true)
+                                        .then(counts => setEventPhotoCounts(counts))
+                                        .catch(() => {});
+                                }
+                            }}
                             className="p-2 hover:bg-neutral-100 rounded-full transition-colors"
                         >
                             <ArrowLeftIcon />
@@ -962,7 +975,7 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
                                     )}
 
                                     {/* Badge de Evento de Produção */}
-                                    {(selectedEvent.producer_id || (selectedEvent as any).is_team_event || (selectedEvent.producer_commission_percent && selectedEvent.producer_commission_percent > 0)) && (
+                                    {Boolean(selectedEvent.producer_id || (selectedEvent as any).is_team_event || Number(selectedEvent.producer_commission_percent || 0) > 0) && (
                                         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-500 text-white shadow-xs" title={`Evento vinculado a Produtor (${selectedEvent.producer_commission_percent || 10}% taxa de coordenação)`}>
                                             🏢 Evento de Produção ({selectedEvent.producer_commission_percent || 10}% Taxa)
                                         </span>
@@ -1120,7 +1133,7 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
                                             )}
 
                                             {/* Badge de Produção no Card */}
-                                            {(event.producer_id || event.is_team_event || (event.producer_commission_percent && event.producer_commission_percent > 0)) && (
+                                            {Boolean(event.producer_id || event.is_team_event || Number(event.producer_commission_percent || 0) > 0) && (
                                                 <span className="px-2.5 py-1 bg-amber-500 text-white text-[11px] font-bold rounded-full shadow flex items-center gap-1">
                                                     🏢 Produção ({event.producer_commission_percent || 10}%)
                                                 </span>
@@ -1181,14 +1194,14 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
                                                         {(eventViewsMap[event.id] || 0).toLocaleString('pt-BR')}
                                                     </span>
                                                     <span className="bg-neutral-100 text-neutral-600 text-xs px-2 py-0.5 rounded-full whitespace-nowrap">
-                                                        {eventPhotoCount} fotos
+                                                        {eventPhotoCount} {eventPhotoCount === 1 ? 'foto' : 'fotos'}
                                                     </span>
                                                 </div>
                                             </div>
                                             <p className="text-sm text-neutral-500 mb-2">{getCategoryName(event.category_id)}</p>
 
                                             {/* Bloco Informativo de Produção */}
-                                            {(event.is_team_event || event.producer_id || (event.producer_commission_percent && event.producer_commission_percent > 0)) && (
+                                            {Boolean(event.is_team_event || event.producer_id || Number(event.producer_commission_percent || 0) > 0) && (
                                                 <div className="mb-2.5 p-2 bg-amber-50/80 border border-amber-200/60 rounded-lg flex items-center justify-between text-[11px]">
                                                     <span className="text-amber-900 font-medium">
                                                         🏢 {event.is_team_event ? `Produtor: ${event.producer_name}` : 'Evento de Produtora'}
@@ -2131,7 +2144,24 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
                 <ClicFastModal
                     event={clicFastEvent}
                     photographerId={user.id}
-                    onClose={() => setClicFastEvent(null)}
+                    onClose={() => {
+                        const closedEventId = clicFastEvent.id;
+                        setClicFastEvent(null);
+                        const ids = events.map(e => e.id);
+                        if (ids.length > 0) {
+                            api.getEventPhotoCounts(user.id, ids, false, true)
+                                .then(counts => setEventPhotoCounts(counts))
+                                .catch(() => {});
+                        }
+                        if (selectedEvent?.id === closedEventId) {
+                            api.getPhotographerPhotosByEventId(closedEventId, user.id)
+                                .then(evPhotos => {
+                                    setPhotos(evPhotos);
+                                    setEventPhotoCounts(prev => ({ ...prev, [closedEventId]: evPhotos.length }));
+                                })
+                                .catch(() => {});
+                        }
+                    }}
                     onUpdated={(eventId, summary) => {
                         setClicFastMap((prev) => ({ ...prev, [eventId]: summary }));
                     }}
