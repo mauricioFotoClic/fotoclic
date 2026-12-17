@@ -11,6 +11,7 @@ import PhotoLikesModal from './PhotoLikesModal';
 // import Toast from '../Toast'; // Content handled by Context
 import CreateEventForm from './CreateEventForm';
 import BatchUploadForm from './BatchUploadForm';
+import ClicFastModal from './ClicFastModal';
 
 import { faceRecognitionService } from '../../services/faceRecognition';
 import { processImageForUpload, processImageFast } from '../../utils/imageProcessing';
@@ -91,6 +92,8 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
     const [categories, setCategories] = useState<Category[]>([]);
     const [eventPhotoCounts, setEventPhotoCounts] = useState<Record<string, number>>({});
     const [eventViewsMap, setEventViewsMap] = useState<Record<string, number>>({});
+    const [clicFastMap, setClicFastMap] = useState<Record<string, { is_enabled: boolean; photos_received_count: number; last_upload_at: string | null }>>({});
+    const [clicFastEvent, setClicFastEvent] = useState<PhotoEvent | null>(null);
     const [myRequest, setMyRequest] = useState<any>(null); // New state for storage request
     const [loading, setLoading] = useState(true);
     const stopBulkRef = useRef(false);
@@ -171,12 +174,13 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
     const fetchData = useCallback(async () => {
         try {
             setLoading(true);
-            const [eventsData, categoriesData, statsData, myRequestData, analyticsData] = await Promise.all([
+            const [eventsData, categoriesData, statsData, myRequestData, analyticsData, clicFastData] = await Promise.all([
                 api.getPhotographerEvents(user.id, user.email),
                 api.getCategories(),
                 api.getPhotographerStats(user.id),
                 api.getMyLatestStorageRequest(),
-                api.getPhotographerEventsAnalytics(user.id, null).catch(() => [])
+                api.getPhotographerEventsAnalytics(user.id, null).catch(() => []),
+                api.listMyClicFastCredentials(user.id).catch(() => ({ host: 'ftp.fotoclic.com.br', port: 21, byEvent: {} }))
             ]);
             const eventIds = eventsData.map(e => e.id);
             const countsData = eventIds.length > 0
@@ -192,6 +196,7 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
             setMyRequest(myRequestData);
             setEventPhotoCounts(countsData);
             setEventViewsMap(viewsMap);
+            setClicFastMap(clicFastData.byEvent || {});
         } catch (error) {
             console.error("Failed to fetch data", error);
         } finally {
@@ -1239,7 +1244,7 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
                                                         </div>
                                                     </div>
                                                 ) : (
-                                                    <div className="pt-2">
+                                                    <div className="pt-2 grid grid-cols-2 gap-2">
                                                         <button
                                                             type="button"
                                                             onClick={(e) => {
@@ -1249,10 +1254,26 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
                                                                 navigator.clipboard.writeText(eventUrl);
                                                                 showToast('Link do evento copiado para a área de transferência!', 'success');
                                                             }}
-                                                            className="w-full py-2 px-3 bg-primary/10 hover:bg-primary/20 text-primary-dark font-bold rounded-lg transition-colors flex items-center justify-center gap-2 text-xs border border-primary/20"
+                                                            className="py-2 px-2.5 bg-primary/10 hover:bg-primary/20 text-primary-dark font-bold rounded-lg transition-colors flex items-center justify-center gap-1.5 text-xs border border-primary/20"
                                                         >
-                                                            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
-                                                            <span>Copiar Link do Evento</span>
+                                                            <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
+                                                            <span>Copiar Link</span>
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                setClicFastEvent(event);
+                                                            }}
+                                                            className={`py-2 px-2.5 font-bold rounded-lg transition-colors flex items-center justify-center gap-1.5 text-xs border ${
+                                                                clicFastMap[event.id]?.is_enabled
+                                                                    ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-300'
+                                                                    : 'bg-slate-900 hover:bg-slate-800 text-white border-slate-900'
+                                                            }`}
+                                                            title="Configurar ClicFast (FTP Direto da Câmera)"
+                                                        >
+                                                            <span>⚡</span>
+                                                            <span>{clicFastMap[event.id]?.is_enabled ? 'ClicFast ON' : 'ClicFast'}</span>
                                                         </button>
                                                     </div>
                                                 )}
@@ -1277,6 +1298,20 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
                             </div>
                             <div className="flex flex-col items-end gap-2">
                                 <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm font-medium">
+                                    {selectedEvent && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setClicFastEvent(selectedEvent)}
+                                            className={`px-3 py-1 rounded-full font-bold border transition-colors inline-flex items-center gap-1.5 ${
+                                                clicFastMap[selectedEvent.id]?.is_enabled
+                                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
+                                                    : 'bg-slate-900 text-white border-slate-900 hover:bg-slate-800'
+                                            }`}
+                                        >
+                                            <span>⚡</span>
+                                            <span>{clicFastMap[selectedEvent.id]?.is_enabled ? 'ClicFast Ativo' : 'Ativar ClicFast (FTP)'}</span>
+                                        </button>
+                                    )}
                                     <span className="text-green-600 bg-green-50 px-3 py-1 rounded-full border border-green-100">
                                         {stats.approved_count} Aprovadas
                                     </span>
@@ -2089,6 +2124,18 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
                         </div>
                     </div>
                 </div>
+            )}
+
+            {/* Modal ⚡ ClicFast (FTP Direto da Câmera) */}
+            {clicFastEvent && (
+                <ClicFastModal
+                    event={clicFastEvent}
+                    photographerId={user.id}
+                    onClose={() => setClicFastEvent(null)}
+                    onUpdated={(eventId, summary) => {
+                        setClicFastMap((prev) => ({ ...prev, [eventId]: summary }));
+                    }}
+                />
             )}
 
             {/* showToast && <Toast ... /> removed */}

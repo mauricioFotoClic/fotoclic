@@ -1,0 +1,18 @@
+{
+  "name": "fotoclic-clicfast-server",
+  "version": "1.0.0",
+  "description": "FotoClic ClicFast — Servidor FTP/FTPS direto da câmera profissional para eventos ao vivo",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-rekognition": "^3.997.0",
+    "@aws-sdk/client-s3": "^3.997.0",
+    "@supabase/supabase-js": "^2.78.0",
+    "dotenv": "^16.4.7",
+    "ftp-srv": "^4.6.3",
+    "sharp": "^0.33.5"
+  }
+}

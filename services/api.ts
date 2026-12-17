@@ -4141,6 +4141,65 @@ export const api = {
     return data;
   },
 
+  // --- ⚡ CLICFAST (FTP DIRETO DA CÂMERA) ---
+  listMyClicFastCredentials: async (photographerId?: string): Promise<{
+    host: string;
+    port: number;
+    byEvent: Record<string, { is_enabled: boolean; photos_received_count: number; last_upload_at: string | null; default_photo_price: number }>;
+  }> => {
+    const headers = await api.getAuthHeaders();
+    const res = await fetch('/api/sentinel?action=clicfastListMyCredentials', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ action: 'clicfastListMyCredentials', photographerId }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Erro ao carregar status do ClicFast.');
+    return { host: data.host || 'ftp.fotoclic.com.br', port: data.port || 21, byEvent: data.byEvent || {} };
+  },
+
+  getClicFastEventStatus: async (eventId: string, photographerId?: string): Promise<any> => {
+    const headers = await api.getAuthHeaders();
+    const res = await fetch('/api/sentinel?action=clicfastGetStatus', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ action: 'clicfastGetStatus', eventId, photographerId }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Erro ao carregar dados do ClicFast.');
+    return data;
+  },
+
+  saveClicFastSettings: async (payload: {
+    eventId: string;
+    isEnabled: boolean;
+    defaultPhotoPrice: number;
+    autoIndexFaces: boolean;
+    photographerId?: string;
+  }): Promise<any> => {
+    const headers = await api.getAuthHeaders();
+    const res = await fetch('/api/sentinel?action=clicfastEnableOrUpdate', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ action: 'clicfastEnableOrUpdate', ...payload }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Erro ao salvar configuração do ClicFast.');
+    return data;
+  },
+
+  rotateClicFastPassword: async (eventId: string, photographerId?: string): Promise<any> => {
+    const headers = await api.getAuthHeaders();
+    const res = await fetch('/api/sentinel?action=clicfastRotatePassword', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ action: 'clicfastRotatePassword', eventId, photographerId }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Erro ao gerar nova senha ClicFast.');
+    return data;
+  },
+
   getAppmaxStats: async (): Promise<any> => {
     const headers = await api.getAuthHeaders();
     const response = await fetch(`/api/appmax-stats?t=${Date.now()}`, {
