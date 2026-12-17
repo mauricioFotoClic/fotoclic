@@ -1,4 +1,4 @@
-FROM node:20-slim
+FROM node:22-slim
 
 # Fontes padrão para renderização nítida da marca d'água SVG via Sharp/librsvg
 RUN apt-get update && apt-get install -y --no-install-recommends \
