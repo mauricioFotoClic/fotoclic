@@ -28,3 +28,4 @@ dist-ssr
 # Scratch scripts
 scratch/
 clicfast-server/.env
+clicfast-server/certs/

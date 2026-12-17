@@ -6,3 +6,5 @@ services:
     network_mode: host
     env_file:
       - .env
+    volumes:
+      - ./certs:/certs:ro
