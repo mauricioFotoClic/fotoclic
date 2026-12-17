@@ -264,7 +264,7 @@ const ClicFastPromoSection: React.FC<ClicFastPromoSectionProps> = ({
 
                 {/* Interactive Stage Selector */}
                 <div className="grid grid-cols-3 gap-1.5 bg-neutral-900 p-1 rounded-xl border border-neutral-800 mb-5">
-                  {['1. Câmera', '2. Nuvem IA', '3. Galeria'].map((label, idx) => (
+                  {['1. Câmera', '2. Site', '3. Galeria'].map((label, idx) => (
                     <button
                       key={label}
                       type="button"
@@ -272,11 +272,10 @@ const ClicFastPromoSection: React.FC<ClicFastPromoSectionProps> = ({
                         setIsAutoPlaying(false);
                         setActiveStage(idx);
                       }}
-                      className={`min-h-[44px] py-2 px-2 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                        activeStage === idx
+                      className={`min-h-[44px] py-2 px-2 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${activeStage === idx
                           ? 'bg-primary text-neutral-950 font-black shadow-sm'
                           : 'text-neutral-400 hover:text-white'
-                      }`}
+                        }`}
                     >
                       {label}
                     </button>
@@ -333,21 +332,18 @@ const ClicFastPromoSection: React.FC<ClicFastPromoSectionProps> = ({
                         className="flex items-center justify-between text-xs"
                       >
                         <span
-                          className={`flex items-center gap-2 ${
-                            item.done ? 'text-neutral-200' : 'text-neutral-500'
-                          }`}
+                          className={`flex items-center gap-2 ${item.done ? 'text-neutral-200' : 'text-neutral-500'
+                            }`}
                         >
                           <CheckCircle2
-                            className={`w-4 h-4 shrink-0 ${
-                              item.done ? 'text-primary' : 'text-neutral-700'
-                            }`}
+                            className={`w-4 h-4 shrink-0 ${item.done ? 'text-primary' : 'text-neutral-700'
+                              }`}
                           />
                           {item.label}
                         </span>
                         <span
-                          className={`font-mono text-[10px] uppercase font-bold ${
-                            item.done ? 'text-primary' : 'text-neutral-600'
-                          }`}
+                          className={`font-mono text-[10px] uppercase font-bold ${item.done ? 'text-primary' : 'text-neutral-600'
+                            }`}
                         >
                           {item.done ? 'OK' : '...'}
                         </span>
