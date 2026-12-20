@@ -55,6 +55,110 @@ export class ClicFastProcessor {
         this.bucket = process.env.AWS_S3_BUCKET || 'fotoclic-media-storage';
         this.region = process.env.AWS_REGION || 'us-east-1';
         this.collectionId = process.env.AWS_REKOGNITION_COLLECTION_ID || 'fotoclic-faces';
+        // Controle por evento para evitar colisão de numeração sequencial e duplicatas em rajada
+        this.eventLocks = new Map();
+        this.inflightSignatures = new Map();
+        this.eventLastSeq = new Map();
+    }
+
+    async withEventLock(lockKey, fn) {
+        const prev = this.eventLocks.get(lockKey) || Promise.resolve();
+        let release;
+        const next = new Promise((r) => { release = r; });
+        const chained = prev.then(() => next);
+        this.eventLocks.set(lockKey, chained);
+        await prev;
+        try {
+            return await fn();
+        } finally {
+            release();
+            if (this.eventLocks.get(lockKey) === chained) {
+                this.eventLocks.delete(lockKey);
+            }
+        }
+    }
+
+    async checkDuplicateAndReserveSequence({ eventId, photographerId, eventName, baseName, rawSize, hash16 }) {
+        const lockKey = `${eventId}:${photographerId}`;
+        return this.withEventLock(lockKey, async () => {
+            const normName = baseName.trim().toLowerCase();
+            const dotIdx = normName.lastIndexOf('.');
+            const normStem = dotIdx > 0 ? normName.slice(0, dotIdx) : normName;
+
+            const inflight = this.inflightSignatures.get(lockKey) || { names: new Set(), sizes: new Set(), hashes: new Set() };
+            this.inflightSignatures.set(lockKey, inflight);
+
+            // 1. Verifica duplicata em voo (rajada simultânea da câmera)
+            if (inflight.hashes.has(hash16) || inflight.names.has(normName) || (rawSize > 0 && inflight.sizes.has(rawSize))) {
+                return { duplicate: true, reason: 'Foto duplicada recebida simultaneamente.' };
+            }
+
+            // 2. Consulta fotos já existentes neste evento para este fotógrafo (Site + ClicFast)
+            const { data: existingPhotos, error: existErr } = await this.supabase
+                .from('photos')
+                .select('id, title, description, file_size_bytes, file_url')
+                .eq('event_id', eventId)
+                .eq('photographer_id', photographerId);
+
+            if (existErr) {
+                throw new Error(`Erro ao validar duplicidade/sequência: ${existErr.message}`);
+            }
+
+            const rows = existingPhotos || [];
+            let maxSeq = 0;
+
+            for (const p of rows) {
+                // Extrai maior prefixo numérico já usado (ex: "02-teste" -> 2)
+                const titleStr = String(p.title || '').trim();
+                const seqMatch = titleStr.match(/^(\d+)-/);
+                if (seqMatch) {
+                    const n = parseInt(seqMatch[1], 10);
+                    if (!Number.isNaN(n) && n > maxSeq) maxSeq = n;
+                }
+
+                // Camada A: mesmo hash SHA-256 (mesmo se o arquivo tiver sido renomeado)
+                if (typeof p.file_url === 'string' && p.file_url.includes(`sha256_${hash16}`)) {
+                    return { duplicate: true, reason: 'Imagem idêntica já publicada neste evento (mesmo conteúdo).' };
+                }
+
+                // Camada B: mesmo nome de arquivo original (compatível com fotos enviadas pelo Site e pelo FTP)
+                const desc = typeof p.description === 'string' ? p.description : '';
+                if (desc.startsWith('ORIGINAL_FILENAME:')) {
+                    const orig = desc.slice('ORIGINAL_FILENAME:'.length).trim().toLowerCase();
+                    const origDot = orig.lastIndexOf('.');
+                    const origStem = origDot > 0 ? orig.slice(0, origDot) : orig;
+                    if (orig === normName || (normStem && origStem === normStem)) {
+                        return { duplicate: true, reason: `Arquivo "${baseName}" já existe neste evento.` };
+                    }
+                }
+
+                // Camada C: mesmo tamanho exato em bytes
+                if (rawSize > 0 && Number(p.file_size_bytes) === rawSize) {
+                    return { duplicate: true, reason: `Foto com mesmo tamanho (${rawSize} bytes) já existe neste evento.` };
+                }
+            }
+
+            // 3. Reserva assinatura em voo e próximo número sequencial (ex: "01-teste", "02-teste")
+            const hasInflight = inflight.hashes.size > 0;
+            const prevReserved = hasInflight ? (this.eventLastSeq.get(lockKey) || 0) : 0;
+            const nextSeq = Math.max(rows.length, maxSeq, prevReserved) + 1;
+            this.eventLastSeq.set(lockKey, nextSeq);
+
+            inflight.names.add(normName);
+            if (rawSize > 0) inflight.sizes.add(rawSize);
+            inflight.hashes.add(hash16);
+
+            const cleanEventName = String(eventName || 'Evento').trim() || 'Evento';
+            const seqTitle = `${String(nextSeq).padStart(2, '0')}-${cleanEventName}`;
+
+            const releaseSignature = () => {
+                inflight.names.delete(normName);
+                inflight.sizes.delete(rawSize);
+                inflight.hashes.delete(hash16);
+            };
+
+            return { duplicate: false, seqTitle, releaseSignature };
+        });
     }
 
     getStats() {
@@ -92,6 +196,7 @@ export class ClicFastProcessor {
         const startedAt = Date.now();
         const { base, stem, ext } = sanitizeFileName(originalFileName);
         let logId = null;
+        let releaseSignature = null;
 
         try {
             // Ignora arquivos temporários/ocultos gerados por macOS/câmeras
@@ -128,6 +233,37 @@ export class ClicFastProcessor {
                 return { ok: false, rejected: true };
             }
 
+            // 0. Calcula SHA-256 do arquivo bruto e valida duplicidade + reserva título sequencial ("01-NomeDoEvento")
+            const rawBytes = await fs.readFile(tempFilePath);
+            const hash16 = crypto.createHash('sha256').update(rawBytes).digest('hex').slice(0, 16);
+
+            const check = await this.checkDuplicateAndReserveSequence({
+                eventId: credential.event_id,
+                photographerId: credential.photographer_id,
+                eventName: event?.name || 'Evento',
+                baseName: base,
+                rawSize: stat.size,
+                hash16,
+            });
+
+            if (check.duplicate) {
+                console.log(`[ClicFast] ⏭️ Duplicata ignorada: "${base}" (${check.reason})`);
+                await this.supabase.from('clicfast_upload_logs').insert({
+                    credential_id: credential.id,
+                    event_id: credential.event_id,
+                    photographer_id: credential.photographer_id,
+                    file_name: base,
+                    file_size_bytes: stat.size,
+                    status: 'rejected',
+                    error_message: `Duplicata ignorada: ${check.reason}`,
+                    client_ip: clientIp,
+                });
+                return { ok: false, duplicate: true, reason: check.reason };
+            }
+
+            releaseSignature = check.releaseSignature;
+            const photoTitle = check.seqTitle;
+
             // 1. Cria log em status 'processing'
             const { data: logRow } = await this.supabase
                 .from('clicfast_upload_logs')
@@ -152,7 +288,7 @@ export class ClicFastProcessor {
             const cleanPhotogId = String(credential.photographer_id).replace(/[^a-zA-Z0-9_-]/g, '');
             const cleanEventId = String(credential.event_id).replace(/[^a-zA-Z0-9_-]/g, '');
 
-            const originalKey = `originals/${cleanPhotogId}/${cleanEventId}/${uid}-${stem}-original.jpg`;
+            const originalKey = `originals/${cleanPhotogId}/${cleanEventId}/${uid}-sha256_${hash16}-${stem}-original.jpg`;
             const previewKey = `previews/${cleanPhotogId}/${cleanEventId}/${uid}-${stem}-preview.webp`;
             const thumbKey = `thumbs/${cleanPhotogId}/${cleanEventId}/${uid}-${stem}-thumb.webp`;
 
@@ -182,8 +318,7 @@ export class ClicFastProcessor {
             const previewUrl = `https://${this.bucket}.s3.${this.region}.amazonaws.com/${previewKey}`;
             const thumbUrl = `https://${this.bucket}.s3.${this.region}.amazonaws.com/${thumbKey}`;
 
-            // 4. Publica automaticamente no evento no Supabase!
-            const photoTitle = stem.replace(/_/g, ' ').trim() || `ClicFast ${uid.slice(-4)}`;
+            // 4. Publica automaticamente no evento no Supabase (padrão "01-NomeDoEvento" + marcador interno para deduplicação)
             const { data: insertedPhoto, error: photoErr } = await this.supabase
                 .from('photos')
                 .insert({
@@ -191,7 +326,7 @@ export class ClicFastProcessor {
                     event_id: credential.event_id,
                     category_id: event?.category_id || null,
                     title: photoTitle,
-                    description: null,
+                    description: `ORIGINAL_FILENAME:${base}`,
                     preview_url: previewUrl,
                     thumb_url: thumbUrl,
                     file_url: originalKey,
@@ -199,7 +334,7 @@ export class ClicFastProcessor {
                     resolution: '4K',
                     width: processed.width,
                     height: processed.height,
-                    file_size_bytes: processed.originalSizeBytes,
+                    file_size_bytes: stat.size,
                     is_public: true,
                     moderation_status: 'approved',
                     media_type: 'photo',
@@ -327,6 +462,7 @@ export class ClicFastProcessor {
             }
             return { ok: false, error: err.message };
         } finally {
+            if (typeof releaseSignature === 'function') releaseSignature();
             // Limpa sempre o arquivo temporário para o disco da EC2 nunca encher
             await fs.unlink(tempFilePath).catch(() => {});
         }
