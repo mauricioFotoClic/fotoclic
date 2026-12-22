@@ -2049,12 +2049,28 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
 
                             {/* Media (Image or Video) */}
                             {previewPhoto.media_type === 'video' ? (
-                                <video
-                                    src={previewPhoto.preview_url || previewPhoto.file_url}
-                                    controls
-                                    autoPlay
-                                    className="max-h-full max-w-full object-contain rounded-lg shadow-2xl"
-                                />
+                                previewPhoto.video_uid || previewPhoto.file_url?.includes('iframe.videodelivery.net') ? (
+                                    <div className="w-full max-w-4xl aspect-video bg-black rounded-lg overflow-hidden shadow-2xl">
+                                        <iframe
+                                            src={
+                                                previewPhoto.video_uid
+                                                    ? `https://iframe.videodelivery.net/${previewPhoto.video_uid}?autoplay=true&loop=true&preload=true&controls=true`
+                                                    : `${previewPhoto.file_url}?autoplay=true&loop=true&preload=true&controls=true`
+                                            }
+                                            className="w-full h-full border-0"
+                                            allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture"
+                                            allowFullScreen
+                                            title={previewPhoto.title}
+                                        />
+                                    </div>
+                                ) : (
+                                    <video
+                                        src={previewPhoto.file_url || previewPhoto.preview_url}
+                                        controls
+                                        autoPlay
+                                        className="max-h-full max-w-full object-contain rounded-lg shadow-2xl"
+                                    />
+                                )
                             ) : (
                                 <img
                                     src={previewPhoto.preview_url || previewPhoto.thumb_url}
@@ -2108,18 +2124,22 @@ const PhotographerPhotos: React.FC<PhotographerPhotosProps> = ({ user, onDataCha
 
                             <div className="flex items-center gap-2">
                                 <a
-                                    href={previewPhoto.preview_url || previewPhoto.thumb_url}
+                                    href={
+                                        previewPhoto.media_type === 'video' && previewPhoto.video_uid
+                                            ? `https://iframe.videodelivery.net/${previewPhoto.video_uid}`
+                                            : (previewPhoto.preview_url || previewPhoto.thumb_url)
+                                    }
                                     target="_blank"
                                     rel="noreferrer"
                                     className="px-4 py-2 bg-neutral-100 hover:bg-neutral-200 text-neutral-700 text-xs font-bold rounded-xl transition-all flex items-center gap-1.5"
-                                    title="Abrir imagem em nova aba"
+                                    title={previewPhoto.media_type === 'video' ? 'Abrir vídeo em nova aba' : 'Abrir imagem em nova aba'}
                                 >
                                     <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                                         <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
                                         <polyline points="15 3 21 3 21 9"></polyline>
                                         <line x1="10" y1="14" x2="21" y2="3"></line>
                                     </svg>
-                                    Ver Alta Resolução
+                                    {previewPhoto.media_type === 'video' ? 'Abrir Player' : 'Ver Alta Resolução'}
                                 </a>
                                 <button
                                     onClick={() => {
