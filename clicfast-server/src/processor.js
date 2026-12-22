@@ -1,5 +1,6 @@
 import path from 'path';
 import fs from 'fs/promises';
+import fsSync from 'fs';
 import crypto from 'crypto';
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 import {
@@ -9,9 +10,27 @@ import {
     DetectTextCommand,
 } from '@aws-sdk/client-rekognition';
 import { processCameraImage } from './watermark.js';
+import { decryptSecret } from './crypto.js';
 
-const ALLOWED_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
-const MAX_FILE_SIZE_BYTES = 35 * 1024 * 1024; // 35 MB (suporta câmeras full-frame 50MP+)
+const IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+const VIDEO_EXTS = new Set(['.mp4', '.mov', '.webm']);
+const ALLOWED_EXTS = new Set([...IMAGE_EXTS, ...VIDEO_EXTS]);
+const MAX_IMAGE_SIZE_BYTES = 35 * 1024 * 1024; // 35 MB (câmeras full-frame 50MP+)
+const MAX_VIDEO_SIZE_BYTES = 200 * 1024 * 1024; // 200 MB (suporta vídeos Proxy e clipes 4K curtos)
+
+export function isSupportedExtension(ext) {
+    return ALLOWED_EXTS.has(String(ext || '').toLowerCase());
+}
+
+function hashFileStreamSha256(filePath) {
+    return new Promise((resolve, reject) => {
+        const hash = crypto.createHash('sha256');
+        const stream = fsSync.createReadStream(filePath);
+        stream.on('data', (chunk) => hash.update(chunk));
+        stream.on('error', reject);
+        stream.on('end', () => resolve(hash.digest('hex')));
+    });
+}
 
 function sanitizeFileName(rawName) {
     const base = path.basename(String(rawName || 'foto.jpg'));
@@ -59,6 +78,101 @@ export class ClicFastProcessor {
         this.eventLocks = new Map();
         this.inflightSignatures = new Map();
         this.eventLastSeq = new Map();
+        this.cfCredsCache = null;
+    }
+
+    async logImmediateRejection({ credential, fileName, clientIp, reason }) {
+        try {
+            await this.supabase.from('clicfast_upload_logs').insert({
+                credential_id: credential.id,
+                event_id: credential.event_id,
+                photographer_id: credential.photographer_id,
+                file_name: fileName,
+                file_size_bytes: 0,
+                status: 'rejected',
+                error_message: String(reason || 'Arquivo rejeitado').slice(0, 300),
+                client_ip: clientIp,
+            });
+        } catch { /* ignore */ }
+    }
+
+    async getCloudflareCredentials() {
+        const now = Date.now();
+        if (this.cfCredsCache && now < this.cfCredsCache.expiresAt) {
+            return this.cfCredsCache.value;
+        }
+        let accountId = (process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
+        let apiToken = (process.env.CLOUDFLARE_API_TOKEN || '').trim();
+
+        // Também consulta o Cofre Admin do Supabase (prioridade para chaves ativas no Cofre)
+        try {
+            const { data: rows } = await this.supabase
+                .from('service_credentials')
+                .select('key_name, encrypted_value, role')
+                .eq('service_code', 'cloudflare_stream')
+                .eq('is_active', true)
+                .in('key_name', ['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN']);
+
+            const sorted = (rows || []).sort((a, b) => (a.role === 'primary' ? -1 : 1));
+            for (const row of sorted) {
+                try {
+                    const val = decryptSecret(row.encrypted_value).trim();
+                    if (row.key_name === 'CLOUDFLARE_ACCOUNT_ID' && val) accountId = val;
+                    if (row.key_name === 'CLOUDFLARE_API_TOKEN' && val) apiToken = val;
+                } catch { /* ignore malformed */ }
+            }
+        } catch { /* fallback to process.env */ }
+
+        const value = { accountId, apiToken };
+        this.cfCredsCache = { value, expiresAt: now + 60_000 };
+        return value;
+    }
+
+    async uploadVideoToCloudflareStream({ tempFilePath, baseName, photographerId, photoTitle }) {
+        const { accountId, apiToken } = await this.getCloudflareCredentials();
+        if (!accountId || !apiToken) {
+            throw new Error('Cloudflare Stream não configurado no servidor ClicFast (adicione CLOUDFLARE_ACCOUNT_ID e CLOUDFLARE_API_TOKEN no Cofre Admin ou no .env da EC2).');
+        }
+
+        // 1. Gera URL de upload direto (mesmo endpoint já validado em api/cloudflare-stream-url.js)
+        const directRes = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/stream/direct_upload`, {
+            method: 'POST',
+            headers: {
+                Authorization: `Bearer ${apiToken}`,
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+                maxDurationSeconds: 180,
+                creator: photographerId || 'clicfast',
+                requireSignedURLs: false,
+                meta: { name: photoTitle, source: 'clicfast-ftp' },
+            }),
+        });
+
+        const directData = await directRes.json().catch(() => ({}));
+        if (!directRes.ok || !directData?.result?.uploadURL || !directData?.result?.uid) {
+            const detail = directData?.errors?.[0]?.message || `HTTP ${directRes.status}`;
+            throw new Error(`Erro ao gerar upload no Cloudflare Stream: ${detail}`);
+        }
+
+        const { uploadURL, uid } = directData.result;
+
+        // 2. Envia vídeo via Blob sem duplicar arquivo inteiro na memória
+        const blob = await fsSync.openAsBlob(tempFilePath);
+        const formData = new FormData();
+        formData.append('file', blob, baseName);
+
+        const uploadRes = await fetch(uploadURL, {
+            method: 'POST',
+            body: formData,
+        });
+
+        if (!uploadRes.ok) {
+            const errTxt = await uploadRes.text().catch(() => '');
+            throw new Error(`Falha ao enviar vídeo para Cloudflare Stream (HTTP ${uploadRes.status}): ${errTxt.slice(0, 140)}`);
+        }
+
+        return { uid };
     }
 
     async withEventLock(lockKey, fn) {
@@ -205,6 +319,10 @@ export class ClicFastProcessor {
             }
 
             const stat = await fs.stat(tempFilePath);
+            const isVideo = VIDEO_EXTS.has(ext);
+            const maxAllowedSize = isVideo ? MAX_VIDEO_SIZE_BYTES : MAX_IMAGE_SIZE_BYTES;
+            const maxMbLabel = isVideo ? '200MB' : '35MB';
+
             if (!ALLOWED_EXTS.has(ext)) {
                 await this.supabase.from('clicfast_upload_logs').insert({
                     credential_id: credential.id,
@@ -213,13 +331,13 @@ export class ClicFastProcessor {
                     file_name: base,
                     file_size_bytes: stat.size,
                     status: 'rejected',
-                    error_message: `Formato não suportado (${ext || 'sem extensão'}). Envie JPG, PNG ou WebP.`,
+                    error_message: `Formato não suportado (${ext || 'sem extensão'}). Envie fotos (JPG, PNG, WebP) ou vídeos (MP4, MOV, WebM).`,
                     client_ip: clientIp,
                 });
                 return { ok: false, rejected: true };
             }
 
-            if (stat.size === 0 || stat.size > MAX_FILE_SIZE_BYTES) {
+            if (stat.size === 0 || stat.size > maxAllowedSize) {
                 await this.supabase.from('clicfast_upload_logs').insert({
                     credential_id: credential.id,
                     event_id: credential.event_id,
@@ -227,15 +345,14 @@ export class ClicFastProcessor {
                     file_name: base,
                     file_size_bytes: stat.size,
                     status: 'rejected',
-                    error_message: stat.size === 0 ? 'Arquivo vazio recebido.' : 'Arquivo excede o limite de 35MB.',
+                    error_message: stat.size === 0 ? 'Arquivo vazio recebido.' : `Arquivo excede o limite de ${maxMbLabel}.`,
                     client_ip: clientIp,
                 });
                 return { ok: false, rejected: true };
             }
 
-            // 0. Calcula SHA-256 do arquivo bruto e valida duplicidade + reserva título sequencial ("01-NomeDoEvento")
-            const rawBytes = await fs.readFile(tempFilePath);
-            const hash16 = crypto.createHash('sha256').update(rawBytes).digest('hex').slice(0, 16);
+            // 0. Calcula SHA-256 em streaming (baixo uso de RAM) e valida duplicidade + reserva título sequencial ("01-NomeDoEvento")
+            const hash16 = (await hashFileStreamSha256(tempFilePath)).slice(0, 16);
 
             const check = await this.checkDuplicateAndReserveSequence({
                 eventId: credential.event_id,
@@ -279,6 +396,76 @@ export class ClicFastProcessor {
                 .select('id')
                 .single();
             logId = logRow?.id || null;
+
+            // =====================================================================
+            // FLUXO VÍDEO (MP4 / MOV / WebM -> Cloudflare Stream)
+            // =====================================================================
+            if (isVideo) {
+                const { uid } = await this.uploadVideoToCloudflareStream({
+                    tempFilePath,
+                    baseName: base,
+                    photographerId: credential.photographer_id,
+                    photoTitle,
+                });
+
+                const { data: insertedVideo, error: videoErr } = await this.supabase
+                    .from('photos')
+                    .insert({
+                        photographer_id: credential.photographer_id,
+                        event_id: credential.event_id,
+                        category_id: event?.category_id || null,
+                        title: photoTitle,
+                        description: `ORIGINAL_FILENAME:${base}`,
+                        preview_url: `https://videodelivery.net/${uid}/thumbnails/thumbnail.gif`,
+                        thumb_url: `https://videodelivery.net/${uid}/thumbnails/thumbnail.jpg`,
+                        file_url: `https://iframe.videodelivery.net/${uid}`,
+                        price: Number(credential.default_photo_price || 15),
+                        resolution: 'HD',
+                        file_size_bytes: stat.size,
+                        is_public: true,
+                        moderation_status: 'approved',
+                        media_type: 'video',
+                        video_uid: uid,
+                        tags: ['clicfast', 'video'],
+                    })
+                    .select('id')
+                    .single();
+
+                if (videoErr || !insertedVideo?.id) {
+                    throw new Error(videoErr?.message || 'Erro ao salvar vídeo na tabela photos.');
+                }
+
+                const elapsedMs = Date.now() - startedAt;
+                if (logId) {
+                    await this.supabase
+                        .from('clicfast_upload_logs')
+                        .update({
+                            status: 'published',
+                            photo_id: insertedVideo.id,
+                            faces_indexed: 0,
+                            processing_ms: elapsedMs,
+                        })
+                        .eq('id', logId);
+                }
+
+                const { data: latestCred } = await this.supabase
+                    .from('event_ftp_credentials')
+                    .select('photos_received_count')
+                    .eq('id', credential.id)
+                    .maybeSingle();
+
+                await this.supabase
+                    .from('event_ftp_credentials')
+                    .update({
+                        photos_received_count: (latestCred?.photos_received_count || 0) + 1,
+                        last_upload_at: new Date().toISOString(),
+                        updated_at: new Date().toISOString(),
+                    })
+                    .eq('id', credential.id);
+
+                console.log(`[ClicFast] 🎬 Vídeo publicado "${base}" -> "${photoTitle}" uid=${uid} (${elapsedMs}ms)`);
+                return { ok: true, mediaType: 'video', photoId: insertedVideo.id, videoUid: uid, elapsedMs };
+            }
 
             // 2. Processa imagem com Sharp (rotação EXIF + original + preview com marca d'água + thumb)
             const processed = await processCameraImage(tempFilePath);

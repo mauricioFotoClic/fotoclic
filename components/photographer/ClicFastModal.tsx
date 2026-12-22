@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { PhotoEvent } from '../../types';
 import api from '../../services/api';
 import { useToast } from '../../contexts/ToastContext';
-import { Zap, Copy, Check, Eye, EyeOff, RefreshCw, Camera, Radio, ShieldCheck, X, CheckCircle2, AlertTriangle, Clock } from 'lucide-react';
+import { Zap, Copy, Check, Eye, EyeOff, RefreshCw, Camera, Radio, ShieldCheck, X, CheckCircle2, AlertTriangle, Clock, Wifi, Video, Gauge } from 'lucide-react';
 
 interface ClicFastModalProps {
     event: PhotoEvent;
@@ -63,7 +63,7 @@ const ClicFastModal: React.FC<ClicFastModalProps> = ({ event, photographerId, on
     const [autoIndexFaces, setAutoIndexFaces] = useState(true);
     const [showPassword, setShowPassword] = useState(false);
     const [copiedField, setCopiedField] = useState<string | null>(null);
-    const [activeGuide, setActiveGuide] = useState<'canon' | 'sony' | 'nikon' | 'filezilla'>('canon');
+    const [activeGuide, setActiveGuide] = useState<'sony' | 'canon' | 'nikon' | 'fuji' | 'filezilla'>('sony');
 
     const loadStatus = useCallback(async (silent = false) => {
         if (!silent) setLoading(true);
@@ -172,7 +172,7 @@ const ClicFastModal: React.FC<ClicFastModalProps> = ({ event, photographerId, on
                             {event.name}
                         </h2>
                         <p className="text-xs text-slate-300 mt-1">
-                            Fotografe na câmera profissional e publique automaticamente nesta pasta em segundos — com marca d'água e reconhecimento facial.
+                            Envie <strong>fotos e vídeos</strong> direto da câmera profissional para esta pasta em segundos — já numerados, com marca d'água e reconhecimento facial.
                         </p>
                     </div>
                     <button
@@ -210,7 +210,7 @@ const ClicFastModal: React.FC<ClicFastModalProps> = ({ event, photographerId, on
                                         </p>
                                         <p className="text-xs text-neutral-500">
                                             {credential
-                                                ? `${credential.photos_received_count} foto(s) recebida(s) • Último envio: ${formatTimeAgo(credential.last_upload_at)}`
+                                                ? `${credential.photos_received_count} arquivo(s) recebido(s) • Último envio: ${formatTimeAgo(credential.last_upload_at)}`
                                                 : 'Gera usuário e senha isolados apenas para esta pasta.'}
                                         </p>
                                     </div>
@@ -235,7 +235,7 @@ const ClicFastModal: React.FC<ClicFastModalProps> = ({ event, photographerId, on
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-neutral-200/80">
                                 <div>
                                     <label className="block text-[11px] font-bold text-neutral-600 uppercase tracking-wider mb-1">
-                                        Preço padrão por foto (R$)
+                                        Preço padrão por foto / vídeo (R$)
                                     </label>
                                     <input
                                         type="number"
@@ -374,56 +374,143 @@ const ClicFastModal: React.FC<ClicFastModalProps> = ({ event, photographerId, on
 
                                 <p className="text-[11px] text-slate-400 flex items-center gap-1.5 pt-1">
                                     <ShieldCheck size={13} className="text-emerald-400 shrink-0" />
-                                    Acesso isolado: tudo enviado com este login cai automaticamente neste evento e já publica em 4K com marca d'água.
+                                    Acesso isolado: aceita <strong>Fotos (JPG, PNG, WebP até 35 MB)</strong> e <strong>Vídeos (MP4, MOV, WebM até 200 MB)</strong>. Arquivos RAW são ignorados na hora sem atrasar a fila.
                                 </p>
                             </div>
                         )}
+
+                        {/* Bloco 2.5: Dicas de Ouro para Velocidade Máxima na Câmera */}
+                        <div className="bg-amber-50/90 border border-amber-200 rounded-2xl p-4 space-y-3">
+                            <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                    <div className="w-7 h-7 rounded-lg bg-amber-500 text-white flex items-center justify-center shrink-0">
+                                        <Gauge size={16} />
+                                    </div>
+                                    <div>
+                                        <h3 className="text-xs font-extrabold uppercase tracking-wider text-amber-950">
+                                            Configure sua câmera para envio ultra-rápido (3 a 5s)
+                                        </h3>
+                                        <p className="text-[11px] text-amber-800">
+                                            Nosso servidor publica em ~3s — a velocidade depende principalmente do tamanho do arquivo e do Wi-Fi da câmera:
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                                <div className="bg-white rounded-xl p-3 border border-amber-200/80 space-y-1">
+                                    <p className="font-extrabold text-neutral-900 flex items-center gap-1.5">
+                                        <Camera size={14} className="text-orange-500 shrink-0" />
+                                        1. JPEG tamanho M (~2–4 MB)
+                                    </p>
+                                    <p className="text-[11px] text-neutral-600 leading-snug">
+                                        Evite enviar <strong>Extra Fine (12 MB+)</strong> ou <strong>RAW</strong>. Usar <strong>JPEG M / Standard</strong> mantém ótima qualidade para venda e sobe <strong>3x a 4x mais rápido</strong>!
+                                    </p>
+                                </div>
+
+                                <div className="bg-white rounded-xl p-3 border border-amber-200/80 space-y-1">
+                                    <p className="font-extrabold text-neutral-900 flex items-center gap-1.5">
+                                        <Wifi size={14} className="text-emerald-600 shrink-0" />
+                                        2. Wi-Fi 5 GHz ou 5G
+                                    </p>
+                                    <p className="text-[11px] text-neutral-600 leading-snug">
+                                        Conecte a câmera em <strong>Wi-Fi 5 GHz</strong> ou no <strong>5G do celular</strong> (hotspot 5 GHz ou cabo USB). Wi-Fi 2.4 GHz em eventos lotados deixa a câmera muito lenta.
+                                    </p>
+                                </div>
+
+                                <div className="bg-white rounded-xl p-3 border border-amber-200/80 space-y-1">
+                                    <p className="font-extrabold text-neutral-900 flex items-center gap-1.5">
+                                        <Video size={14} className="text-sky-600 shrink-0" />
+                                        3. Vídeos: use Proxy / 1080p
+                                    </p>
+                                    <p className="text-[11px] text-neutral-600 leading-snug">
+                                        Vídeo 4K bruto pesa <strong>~60 MB por segundo</strong>! Para subir rápido via FTP, ative <strong>Gravação Proxy (MP4 leve)</strong> ou envie clipes curtos em <strong>Full HD 1080p</strong> (até 200 MB).
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
 
                         {/* Bloco 3: Guia Rápido Câmera & FileZilla */}
                         <div className="bg-white border border-neutral-200 rounded-2xl p-4 space-y-3">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <h3 className="text-xs font-extrabold uppercase tracking-wider text-neutral-700">
-                                    📖 Como configurar (30 segundos)
+                                    📖 Passo a passo por marca da câmera
                                 </h3>
-                                <div className="flex gap-1">
-                                    {(['canon', 'sony', 'nikon', 'filezilla'] as const).map((g) => (
+                                <div className="flex flex-wrap gap-1">
+                                    {([
+                                        { id: 'sony', label: 'Sony' },
+                                        { id: 'canon', label: 'Canon' },
+                                        { id: 'nikon', label: 'Nikon' },
+                                        { id: 'fuji', label: 'Fujifilm' },
+                                        { id: 'filezilla', label: 'FileZilla' },
+                                    ] as const).map((g) => (
                                         <button
-                                            key={g}
+                                            key={g.id}
                                             type="button"
-                                            onClick={() => setActiveGuide(g)}
-                                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold uppercase transition-colors ${
-                                                activeGuide === g
+                                            onClick={() => setActiveGuide(g.id)}
+                                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                                                activeGuide === g.id
                                                     ? 'bg-slate-900 text-white'
                                                     : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200'
                                             }`}
                                         >
-                                            {g}
+                                            {g.label}
                                         </button>
                                     ))}
                                 </div>
                             </div>
 
-                            <div className="text-xs text-neutral-600 bg-neutral-50 rounded-xl p-3 border border-neutral-100 leading-relaxed">
-                                {activeGuide === 'canon' && (
-                                    <p>
-                                        <strong>Canon (R5, R6, R3, 1DX, etc.):</strong> Menu Rede → <em>Transferência FTP</em> → Nova configuração → Modo <strong>FTP</strong> ou <strong>FTPS</strong> → Endereço <code>{host}</code>, Porta <code>{port}</code>, <strong>Modo Passivo: Ativado</strong> → Pasta destino: <code>/</code> → Informe o Usuário e Senha acima. Dica: ative <em>"Transferir imagens protegidas"</em> para enviar só as fotos que você marcar com chave/estrela!
-                                    </p>
-                                )}
+                            <div className="text-xs text-neutral-700 bg-neutral-50 rounded-xl p-3.5 border border-neutral-100 leading-relaxed space-y-2">
                                 {activeGuide === 'sony' && (
-                                    <p>
-                                        <strong>Sony (α7 IV, α9, α1, etc.):</strong> Menu Rede → <em>Transferência/Remoto → Função Transferência FTP</em> → Config. Servidor → Host <code>{host}</code>, Porta <code>{port}</code>, Diretório <code>/</code>, <strong>Modo Passivo: Ligado</strong> → Login com Usuário e Senha acima → Ative <em>"Transferência Auto"</em> ou envie no botão de reprodução.
-                                    </p>
+                                    <>
+                                        <p>
+                                            <strong>Sony (α7 IV, α7R V, α9, α1, FX3):</strong> Menu Rede → <em>Transferência/Remoto → Função Transferência FTP</em> → Config. Servidor → Host <code>{host}</code>, Porta <code>{port}</code>, Diretório <code>/</code>, <strong>Modo Passivo: Ligado</strong> → Login com Usuário e Senha acima.
+                                        </p>
+                                        <p className="text-[11px] text-neutral-600">
+                                            ⚡ <strong>Dica Sony para voar:</strong> em <em>Alvo de Transf. FTP</em>, marque <strong>Somente JPEG</strong> (evite RAW) e, em <em>Qualidade de Imagem</em>, use <strong>JPEG M (Standard/Fine)</strong>. Para vídeos, ative <strong>Grav. Proxy: Ligado</strong> e envie o arquivo Proxy MP4!
+                                        </p>
+                                    </>
+                                )}
+                                {activeGuide === 'canon' && (
+                                    <>
+                                        <p>
+                                            <strong>Canon (R5, R6, R6 II, R3, 1DX):</strong> Menu Rede → <em>Transferência FTP</em> → Nova configuração → Modo <strong>FTP</strong> ou <strong>FTPS</strong> → Endereço <code>{host}</code>, Porta <code>{port}</code>, <strong>Modo Passivo: Ativado</strong> → Pasta destino: <code>/</code> → Informe o Usuário e Senha acima.
+                                        </p>
+                                        <p className="text-[11px] text-neutral-600">
+                                            ⚡ <strong>Dica Canon:</strong> grave em <strong>RAW + JPEG M/S2</strong> (enviando somente o JPEG pelo FTP) e ative <em>"Transferir imagens protegidas"</em> se quiser escolher na hora quais fotos subir!
+                                        </p>
+                                    </>
                                 )}
                                 {activeGuide === 'nikon' && (
-                                    <p>
-                                        <strong>Nikon (Z6/Z7/Z8/Z9, D6):</strong> Menu Rede → <em>Conectar ao servidor FTP</em> → Tipo <strong>FTP</strong> → Servidor <code>{host}</code>, Porta <code>{port}</code>, <strong>Modo PASV: Ligado</strong>, Pasta <code>/</code> → Login com Usuário e Senha acima.
-                                    </p>
+                                    <>
+                                        <p>
+                                            <strong>Nikon (Z6 III, Z7 II, Z8, Z9, D6):</strong> Menu Rede → <em>Conectar ao servidor FTP</em> → Tipo <strong>FTP</strong> → Servidor <code>{host}</code>, Porta <code>{port}</code>, <strong>Modo PASV: Ligado</strong>, Pasta <code>/</code> → Login com Usuário e Senha acima.
+                                        </p>
+                                        <p className="text-[11px] text-neutral-600">
+                                            ⚡ <strong>Dica Nikon:</strong> em <em>Opções de envio</em>, ative <strong>Enviar somente JPEG</strong> (tamanho Médio/Normal) para máxima velocidade na beira do campo.
+                                        </p>
+                                    </>
+                                )}
+                                {activeGuide === 'fuji' && (
+                                    <>
+                                        <p>
+                                            <strong>Fujifilm (X-H2, X-H2S, GFX):</strong> Menu Rede → <em>Config. Transferência FTP</em> → Endereço <code>{host}</code>, Porta <code>{port}</code>, <strong>Modo Passivo: ON</strong>, Diretório <code>/</code> → Login com Usuário e Senha acima.
+                                        </p>
+                                        <p className="text-[11px] text-neutral-600">
+                                            ⚡ <strong>Dica Fuji:</strong> selecione envio <strong>Somente JPEG</strong> (Normal/M) e Wi-Fi em banda <strong>5 GHz</strong> para enviar em poucos segundos.
+                                        </p>
+                                    </>
                                 )}
                                 {activeGuide === 'filezilla' && (
-                                    <p>
-                                        <strong>Teste no PC (FileZilla) ou Celular:</strong> Abra o FileZilla → preencha <strong>Host:</strong> <code>{host}</code>, <strong>Usuário</strong>, <strong>Senha</strong> e <strong>Porta:</strong> <code>{port}</code> → clique em <em>Conexão Rápida</em> → arraste qualquer foto <code>.JPG</code> para o painel direito e em segundos ela aparece publicada neste evento!
-                                    </p>
+                                    <>
+                                        <p>
+                                            <strong>Teste no PC (FileZilla / WinSCP):</strong> Preencha <strong>Host:</strong> <code>{host}</code>, <strong>Usuário</strong>, <strong>Senha</strong> e <strong>Porta:</strong> <code>{port}</code> → clique em <em>Conexão Rápida</em> → arraste qualquer foto (<code>.JPG</code>) ou vídeo (<code>.MP4</code>) para o painel direito e em segundos aparece publicado neste evento!
+                                        </p>
+                                    </>
                                 )}
+                                <p className="text-[11px] text-neutral-500 pt-1.5 border-t border-neutral-200/70">
+                                    💡 <strong>Vários eventos no mesmo fim de semana?</strong> Cada evento gera um usuário exclusivo — salve como <em>Perfil FTP 1, 2, 3</em> na câmera e alterne em 2 cliques sem risco de misturar eventos!
+                                </p>
                             </div>
                         </div>
 
